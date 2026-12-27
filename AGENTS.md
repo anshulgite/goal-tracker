@@ -1,3 +1,31 @@
+# Goal Tracker — Project Rules & Agent Context
+
+## Project Context
+- **App:** Personal Goal, Plan, Task, and Meeting Tracker (Android APK via EAS Build later).
+- **Owner:** Anshul — Java / Spring Boot backend engineer, new to Android/React Native.
+- **Tech Stack:** React Native + Expo (Expo Router) + TypeScript, offline-first local storage (no backend in v1, designed so the data layer can be swapped for a Spring Boot REST API later).
+- **Core Entities:** `Goal` -> `Plan` (milestone) -> `Task` & `Meeting`.
+- **Core Feature:** Dashboard showing analytics for All Goals combined AND filtered to a single specific Goal.
+
+## Do's (Always Follow)
+- Use `npx expo install <package>` (or `npx @expo/agent-cli install <package>`) for all Expo / React Native libraries to keep SDK compatibility intact.
+- Write strict TypeScript — define all interfaces/types inside `src/types/`.
+- Keep the **Repository / Data layer** (`src/services/` and `src/context/`) strictly decoupled from UI components (just like Service/Repository separation in Spring Boot). UI components must never talk directly to AsyncStorage/SQLite.
+- Use centralized design tokens from `src/constants/theme.ts` for all colors, spacing, border radius, and typography.
+- Keep components small, focused, and reusable inside `src/components/`.
+- Build in small, testable slices and verify there are no TypeScript or Expo Router errors after each step.
+- Explain mobile-specific concepts briefly using backend/clean-architecture analogies when needed.
+
+## Don'ts (Never Do)
+- Do NOT use `npm install` directly for native/Expo packages if `npx expo install` applies.
+- Do NOT put business logic, progress % math, or storage queries inside screen files (`src/app/`).
+- Do NOT use `any` in TypeScript.
+- Do NOT hardcode random hex colors or magic spacing numbers directly inside UI components.
+- Do NOT add heavy third-party UI libraries, state managers (like Redux), or backend code unless explicitly asked.
+- Do NOT generate or modify multiple screens at once when asked for only one screen/feature.
+
+---
+
 This is an Expo/React Native mobile application. Prioritize mobile-first patterns, performance, and cross-platform compatibility.
 
 ## Expo has changed — do not trust your training data
