@@ -156,3 +156,12 @@ export function getDaysBetweenIsoDates(startIso: string, endIso: string): number
 export function getMonthShortLabel(monthIndex: number): string {
   return SHORT_MONTHS[monthIndex] ?? '';
 }
+
+export function formatShortWeekdayDate(isoDate: string): string {
+  const parts = isoDate.slice(0, 10).split('-').map(Number);
+  if (parts.length !== 3 || parts.some((n) => Number.isNaN(n))) return isoDate;
+  const date = new Date(parts[0], parts[1] - 1, parts[2]);
+  const weekdayShort = WEEKDAYS[date.getDay()].slice(0, 3);
+  const monthShort = SHORT_MONTHS[date.getMonth()];
+  return `${weekdayShort}, ${date.getDate()} ${monthShort}`;
+}

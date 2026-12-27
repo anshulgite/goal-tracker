@@ -9,7 +9,10 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useS
 import { createDataRepository } from '@/services/storage';
 import type {
   Goal,
+  GoalHealthStatus,
+  GoalLog,
   Habit,
+  HeatmapLevel,
   Meeting,
   MoodEntry,
   MoodOption,
@@ -20,7 +23,7 @@ import type {
   Task,
 } from '@/types';
 import { formatDisplayDate, getTodayIsoDate, toIsoDate } from '@/utils/dateUtils';
-import { calculateProgressSummary } from '@/utils/progressUtils';
+import { calculateProgressSummary, getExpectedProgressPercent, getGoalCardPercent } from '@/utils/progressUtils';
 
 const repository = createDataRepository();
 
@@ -154,15 +157,21 @@ const SEED_GOALS: Goal[] = [
     id: 'goal-books',
     title: 'Read 12 books',
     shortTitle: 'Read books',
+    type: 'count',
     category: 'Learning',
+    startDate: '2026-04-01',
+    deadline: '2027-03-31',
     targetDate: '2027-03-31',
     dueLabel: '31 Mar',
     status: 'active',
     healthStatus: 'on_track',
     currentValue: 9,
     targetValue: 12,
+    unit: 'books',
     unitLabel: 'books',
     paceUnitLabel: 'book',
+    why: 'Build a consistent learning habit',
+    reward: 'Hardcover collector set',
     activityLogs: {
       '2026-12-03': 2,
       '2026-12-07': 3,
@@ -179,15 +188,21 @@ const SEED_GOALS: Goal[] = [
     id: 'goal-run',
     title: 'Run 100 km',
     shortTitle: 'Run 100 km',
+    type: 'amount',
     category: 'Health',
+    startDate: '2026-11-15',
+    deadline: '2027-02-15',
     targetDate: '2027-02-15',
     dueLabel: '15 Feb',
     status: 'active',
     healthStatus: 'at_risk',
     currentValue: 42,
     targetValue: 100,
+    unit: 'km',
     unitLabel: 'km',
     paceUnitLabel: 'km',
+    why: 'To feel fit again',
+    reward: 'New running shoes',
     activityLogs: {
       '2026-12-02': 2,
       '2026-12-06': 3,
@@ -204,15 +219,28 @@ const SEED_GOALS: Goal[] = [
     id: 'goal-ship',
     title: 'Ship side project',
     shortTitle: 'Side project',
+    type: 'checklist',
     category: 'Career',
+    startDate: '2026-12-01',
+    deadline: '2027-01-30',
     targetDate: '2027-01-30',
     dueLabel: '30 Jan',
     status: 'active',
     healthStatus: 'behind',
     currentValue: 2,
-    targetValue: 10,
-    unitLabel: 'milestones',
+    targetValue: 5,
+    unit: 'steps',
+    unitLabel: 'steps',
     paceUnitLabel: 'steps',
+    why: 'Launch my first mobile app end-to-end',
+    reward: 'Weekend getaway',
+    steps: [
+      { id: 'ship-1', title: 'Design screens', isCompleted: true },
+      { id: 'ship-2', title: 'Build Today screen', isCompleted: true },
+      { id: 'ship-3', title: 'Build Tracker & Stats', isCompleted: false },
+      { id: 'ship-4', title: 'Test on Android phone', isCompleted: false },
+      { id: 'ship-5', title: 'Publish APK with EAS Build', isCompleted: false },
+    ],
     activityLogs: {
       '2026-12-04': 2,
       '2026-12-09': 3,
@@ -226,35 +254,42 @@ const SEED_GOALS: Goal[] = [
   },
 ];
 
-// December 1–27 mood wave matching the Tracker design reference
+const SEED_GOAL_LOGS: GoalLog[] = [
+  { id: 'log-run-1', goalId: 'goal-run', amount: 5, date: '2026-12-26' },
+  { id: 'log-run-2', goalId: 'goal-run', amount: 3, date: '2026-12-23' },
+  { id: 'log-run-3', goalId: 'goal-run', amount: 6, date: '2026-12-20' },
+  { id: 'log-books-1', goalId: 'goal-books', amount: 1, date: '2026-12-25' },
+  { id: 'log-books-2', goalId: 'goal-books', amount: 1, date: '2026-12-14' },
+];
+
 const SEED_DECEMBER_MOODS: readonly MoodOption[] = [
-  'sad', // 1
-  'blank', // 2
-  'blank', // 3
-  'sad', // 4
-  'happy', // 5
-  'happy', // 6
-  'blank', // 7
-  'stressed', // 8
-  'tired', // 9
-  'sad', // 10
-  'blank', // 11
-  'blank', // 12
-  'happy', // 13
-  'happy', // 14
-  'blank', // 15
-  'sad', // 16
-  'blank', // 17
-  'happy', // 18
-  'blank', // 19
-  'blank', // 20
-  'blank', // 21
-  'sad', // 22
-  'blank', // 23
-  'happy', // 24
-  'sad', // 25
-  'blank', // 26
-  'happy', // 27
+  'sad',
+  'blank',
+  'blank',
+  'sad',
+  'happy',
+  'happy',
+  'blank',
+  'stressed',
+  'tired',
+  'sad',
+  'blank',
+  'blank',
+  'happy',
+  'happy',
+  'blank',
+  'sad',
+  'blank',
+  'happy',
+  'blank',
+  'blank',
+  'blank',
+  'sad',
+  'blank',
+  'happy',
+  'sad',
+  'blank',
+  'happy',
 ];
 
 const SEED_MOODS: MoodEntry[] = SEED_DECEMBER_MOODS.map((mood, index) => {
@@ -267,8 +302,27 @@ const SEED_MOODS: MoodEntry[] = SEED_DECEMBER_MOODS.map((mood, index) => {
   };
 });
 
+function deriveGoalHealthStatus(goal: Goal): GoalHealthStatus {
+  const actual = getGoalCardPercent(goal);
+  if (actual >= 100) return 'on_track';
+  const expected = getExpectedProgressPercent(goal);
+  if (actual + 5 >= expected) return 'on_track';
+  if (actual + 20 >= expected) return 'at_risk';
+  return 'behind';
+}
+
+function logIntensityLevel(amount: number, targetValue?: number): HeatmapLevel {
+  if (!targetValue || targetValue <= 0) return 2;
+  const ratio = amount / targetValue;
+  if (ratio >= 0.1) return 4;
+  if (ratio >= 0.05) return 3;
+  if (ratio >= 0.02) return 2;
+  return 1;
+}
+
 export interface AppDataContextValue {
   goals: Goal[];
+  goalLogs: GoalLog[];
   plans: Plan[];
   tasks: Task[];
   meetings: Meeting[];
@@ -280,6 +334,8 @@ export interface AppDataContextValue {
   setSelectedGoalId: (goalId: string | null) => void;
   addHabit: (input: NewHabitInput) => void;
   addGoal: (input: NewGoalInput) => void;
+  addGoalLog: (goalId: string, amount: number, dateIso: string) => void;
+  toggleGoalStep: (goalId: string, stepId: string) => void;
   toggleHabitToday: (habitId: string) => void;
   toggleHabitForDate: (habitId: string, isoDate: string) => void;
   setTodayMood: (mood: MoodOption) => void;
@@ -295,6 +351,7 @@ export interface AppDataProviderProps {
 
 export function AppDataProvider({ children }: AppDataProviderProps) {
   const [goals, setGoals] = useState<Goal[]>(SEED_GOALS);
+  const [goalLogs, setGoalLogs] = useState<GoalLog[]>(SEED_GOAL_LOGS);
   const [plans] = useState<Plan[]>([]);
   const [tasks] = useState<Task[]>([]);
   const [meetings] = useState<Meeting[]>([]);
@@ -312,6 +369,9 @@ export function AppDataProvider({ children }: AppDataProviderProps) {
       }
       if (snapshot.goals && snapshot.goals.length > 0) {
         setGoals(snapshot.goals);
+      }
+      if (snapshot.goalLogs && snapshot.goalLogs.length > 0) {
+        setGoalLogs(snapshot.goalLogs);
       }
       if (snapshot.moods && snapshot.moods.length > 0) {
         setMoods(snapshot.moods);
@@ -338,7 +398,10 @@ export function AppDataProvider({ children }: AppDataProviderProps) {
       shortTitle: trimmedTitle.length > 12 ? `${trimmedTitle.slice(0, 11).trim()}…` : trimmedTitle,
       subtitle,
       showOnToday: true,
-      repeatDays: input.repeatDays.length > 0 ? [...input.repeatDays].sort((a, b) => a - b) : [0, 1, 2, 3, 4],
+      repeatDays:
+        input.repeatDays.length > 0
+          ? [...input.repeatDays].sort((a, b) => a - b)
+          : [0, 1, 2, 3, 4],
       reminderTime: input.reminderTime,
       completedDates: {},
       streakDays: 0,
@@ -394,6 +457,79 @@ export function AppDataProvider({ children }: AppDataProviderProps) {
 
     setGoals((prev) => {
       const updated = [...prev, newGoal];
+      void repository.saveGoals(updated);
+      return updated;
+    });
+  }, []);
+
+  const addGoalLog = useCallback((goalId: string, amount: number, dateIso: string) => {
+    if (amount <= 0) return;
+    const dateKey = dateIso.slice(0, 10);
+    const newLog: GoalLog = {
+      id: `log-${Date.now()}`,
+      goalId,
+      amount,
+      date: dateKey,
+    };
+
+    setGoalLogs((prev) => {
+      const updated = [newLog, ...prev].sort((a, b) => (a.date < b.date ? 1 : -1));
+      void repository.saveGoalLogs(updated);
+      return updated;
+    });
+
+    setGoals((prev) => {
+      const updated = prev.map((goal) => {
+        if (goal.id !== goalId) return goal;
+        const nextCurrent = Number(((goal.currentValue ?? 0) + amount).toFixed(1));
+        const nextLevel = logIntensityLevel(amount, goal.targetValue);
+        const existingLevel = goal.activityLogs?.[dateKey] ?? 0;
+        const mergedLevel = Math.max(existingLevel, nextLevel) as HeatmapLevel;
+
+        const nextGoal: Goal = {
+          ...goal,
+          currentValue: nextCurrent,
+          activityLogs: {
+            ...goal.activityLogs,
+            [dateKey]: mergedLevel,
+          },
+          updatedAt: new Date().toISOString(),
+        };
+        return {
+          ...nextGoal,
+          healthStatus: deriveGoalHealthStatus(nextGoal),
+        };
+      });
+      void repository.saveGoals(updated);
+      return updated;
+    });
+  }, []);
+
+  const toggleGoalStep = useCallback((goalId: string, stepId: string) => {
+    const todayKey = getTodayIsoDate();
+    setGoals((prev) => {
+      const updated = prev.map((goal) => {
+        if (goal.id !== goalId || !goal.steps) return goal;
+        const nextSteps = goal.steps.map((step) =>
+          step.id === stepId ? { ...step, isCompleted: !step.isCompleted } : step
+        );
+        const completedCount = nextSteps.filter((step) => step.isCompleted).length;
+        const nextGoal: Goal = {
+          ...goal,
+          steps: nextSteps,
+          currentValue: completedCount,
+          targetValue: nextSteps.length,
+          activityLogs: {
+            ...goal.activityLogs,
+            [todayKey]: Math.max(goal.activityLogs?.[todayKey] ?? 0, 2) as HeatmapLevel,
+          },
+          updatedAt: new Date().toISOString(),
+        };
+        return {
+          ...nextGoal,
+          healthStatus: deriveGoalHealthStatus(nextGoal),
+        };
+      });
       void repository.saveGoals(updated);
       return updated;
     });
@@ -472,6 +608,7 @@ export function AppDataProvider({ children }: AppDataProviderProps) {
   const value = useMemo<AppDataContextValue>(
     () => ({
       goals,
+      goalLogs,
       plans,
       tasks,
       meetings,
@@ -483,6 +620,8 @@ export function AppDataProvider({ children }: AppDataProviderProps) {
       setSelectedGoalId,
       addHabit,
       addGoal,
+      addGoalLog,
+      toggleGoalStep,
       toggleHabitToday,
       toggleHabitForDate,
       setTodayMood,
@@ -491,6 +630,7 @@ export function AppDataProvider({ children }: AppDataProviderProps) {
     }),
     [
       goals,
+      goalLogs,
       plans,
       tasks,
       meetings,
@@ -501,6 +641,8 @@ export function AppDataProvider({ children }: AppDataProviderProps) {
       selectedGoalId,
       addHabit,
       addGoal,
+      addGoalLog,
+      toggleGoalStep,
       toggleHabitToday,
       toggleHabitForDate,
       setTodayMood,

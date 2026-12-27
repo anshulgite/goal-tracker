@@ -120,6 +120,145 @@ export function getGoalCardPercent(goal: Goal): number {
   return 0;
 }
 
+export interface GoalMilestoneChip {
+  percent: number;
+  value: number;
+  label: string;
+  reached: boolean;
+}
+
+export function getGoalMilestones(goal: Goal): GoalMilestoneChip[] {
+  const target = goal.targetValue ?? 0;
+  const current = goal.currentValue ?? 0;
+  const unit = (goal.unit ?? goal.unitLabel ?? '').trim();
+  const fractions = [25, 50, 75, 100] as const;
+
+  return fractions.map((percent) => {
+    const raw = (target * percent) / 100;
+    const value = Number.isInteger(raw) ? raw : Number(raw.toFixed(1));
+    const label = unit ? `${value} ${unit}` : String(value);
+    return { percent, value, label, reached: target > 0 && current >= value };
+  });
+}
+
+export function getExpectedProgressPercent(goal: Goal, today: Date = new Date()): number {
+  const startIso = goal.startDate;
+  const endIso = goal.deadline ?? goal.targetDate;
+  if (!startIso || !endIso) return 0;
+
+  const totalDays = getDaysBetweenIsoDates(startIso, endIso);
+  if (totalDays <= 0) return 100;
+
+  const todayIso = toIsoDate(today.getFullYear(), today.getMonth(), today.getDate());
+  const elapsedDays = getDaysBetweenIsoDates(startIso, todayIso);
+  return clampPercent((elapsedDays / totalDays) * 100);
+}
+
+export function getGoalDueSubtitle(goal: Goal, today: Date = new Date()): string {
+  const dueText =
+    goal.dueLabel ?? (goal.deadline || goal.targetDate ? formatDisplayDate(goal.deadline ?? goal.targetDate) : '');
+  const endIso = goal.deadline ?? goal.targetDate;
+  if (!endIso) return dueText ? `Due ${dueText}` : '';
+
+  const todayIso = toIsoDate(today.getFullYear(), today.getMonth(), today.getDate());
+  const daysLeft = getDaysBetweenIsoDates(todayIso, endIso);
+
+  if (daysLeft > 1) return dueText ? `Due ${dueText} · ${daysLeft} days left` : `${daysLeft} days left`;
+  if (daysLeft === 1) return dueText ? `Due ${dueText} · 1 day left` : '1 day left';
+  if (daysLeft === 0) return dueText ? `Due ${dueText} · Today` : 'Due today';
+  const overdue = Math.abs(daysLeft);
+  return dueText ? `Due ${dueText} · ${overdue}d overdue` : `${overdue}d overdue`;
+}
+
+export interface GoalPaceCallout {
+  headline: string;
+  subtext: string;
+}
+
+export function getGoalPaceCallout(goal: Goal, today: Date = new Date()): GoalPaceCallout {
+  const current = goal.currentValue ?? 0;
+  const target = goal.targetValue ?? 0;
+  const remaining = Math.max(target - current, 0);
+  const unit = (goal.unit ?? goal.unitLabel ?? 'units').trim();
+  const endIso = goal.deadline ?? goal.targetDate;
+
+  if (target > 0 && remaining === 0) {
+    return {
+      headline: 'Goal completed!',
+      subtext: 'You reached your full target ahead of schedule.',
+    };
+  }
+
+  if (!endIso) {
+    return {
+      headline: `${remaining} ${unit} left to reach your target`,
+      subtext: 'Set a deadline to track your weekly pace.',
+    };
+  }
+
+  const todayIso = toIsoDate(today.getFullYear(), today.getMonth(), today.getDate());
+  const daysLeft = Math.max(getDaysBetweenIsoDates(todayIso, endIso), 1);
+  const weeksLeft = Math.max(daysLeft / 7, 1);
+
+  if (goal.type === 'checklist') {
+    const everyDays = Math.max(1, Math.round(daysLeft / Math.max(remaining, 1)));
+    return {
+      headline: `Finish 1 step every ${everyDays} ${everyDays === 1 ? 'day' : 'days'}`,
+      subtext: `${remaining} ${remaining === 1 ? 'step' : 'steps'} remaining before ${formatDisplayDate(endIso)}.`,
+    };
+  }
+
+  const neededPerWeek = remaining / weeksLeft;
+  const isRunGoal = /run/i.test(goal.title);
+  const neededFormatted =
+    goal.type === 'count' ? String(Math.max(1, Math.round(neededPerWeek))) : neededPerWeek.toFixed(1);
+
+  const headline = isRunGoal
+    ? `Run ${neededFormatted} ${unit} a week to finish on time`
+    : `Log ${neededFormatted} ${unit} a week to finish on time`;
+
+  const startIso = goal.startDate;
+  const elapsedDays = startIso ? Math.max(getDaysBetweenIsoDates(startIso, todayIso), 1) : 30;
+  const currentRatePerDay = current > 0 ? current / elapsedDays : 0;
+
+  if (currentRatePerDay > 0) {
+    const projectedDays = Math.ceil(remaining / currentRatePerDay);
+    const projectedIso = toIsoDate(
+      today.getFullYear(),
+      today.getMonth(),
+      today.getDate() + projectedDays
+    );
+    return {
+      headline,
+      subtext: `At your current pace you finish on ${formatDisplayDate(projectedIso)}.`,
+    };
+  }
+
+  return {
+    headline,
+    subtext: `Log your first session to see your projected finish date.`,
+  };
+}
+
+export function getGoalLogPresets(goal: Goal): readonly [number, number, number] {
+  const unit = (goal.unit ?? goal.unitLabel ?? '').toLowerCase();
+  if (unit === 'km' || unit === 'mi') return [2, 5, 10];
+  if (goal.type === 'amount') return [5, 10, 20];
+  return [1, 2, 3];
+}
+
+export function getGoalLogCtaLabel(goal: Goal): string {
+  if (/run/i.test(goal.title)) return '+ Log a run';
+  if (/read/i.test(goal.title)) return '+ Log reading';
+  return '+ Log progress';
+}
+
+export function getGoalLogPrompt(goal: Goal): string {
+  if (/run/i.test(goal.title)) return 'How far did you run?';
+  if (/read/i.test(goal.title)) return 'How much did you read?';
+  return 'Log progress';
+}
+
 export function getGoalHealthLabel(status?: GoalHealthStatus): string {
   switch (status) {
     case 'on_track':

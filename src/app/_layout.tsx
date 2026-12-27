@@ -47,7 +47,7 @@ function RootNavigator() {
           contentStyle: { backgroundColor: colors.background },
         }}>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen name="goal/[id]" options={{ title: 'Goal Detail' }} />
+        <Stack.Screen name="goal/[id]" options={{ headerShown: false }} />
         <Stack.Screen
           name="modal/add"
           options={{ presentation: 'modal', headerShown: false }}

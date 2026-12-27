@@ -71,6 +71,13 @@ export interface GoalStep {
   isCompleted: boolean;
 }
 
+export interface GoalLog {
+  id: string;
+  goalId: string;
+  amount: number;
+  date: string; // ISO date: 'YYYY-MM-DD'
+}
+
 export interface Goal {
   id: string;
   title: string;
@@ -168,6 +175,7 @@ export interface ProgressSummary {
 
 export interface AppDataSnapshot {
   goals: Goal[];
+  goalLogs: GoalLog[];
   plans: Plan[];
   tasks: Task[];
   meetings: Meeting[];

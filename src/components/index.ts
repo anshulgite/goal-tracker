@@ -9,6 +9,7 @@ export { DayOfWeekSelector, type DayOfWeekSelectorProps } from './DayOfWeekSelec
 export { GoalProgressCard, type GoalProgressCardProps } from './GoalProgressCard';
 export { HabitCard, type HabitCardProps } from './HabitCard';
 export { HabitTrackerGrid, type HabitTrackerGridProps } from './HabitTrackerGrid';
+export { LogProgressSheet, type LogProgressSheetProps } from './LogProgressSheet';
 export { MoodSelectorCard, type MoodSelectorCardProps } from './MoodSelectorCard';
 export { MoodTrendChart, type MoodTrendChartProps } from './MoodTrendChart';
 export { ProgressToTargetCard, type ProgressToTargetCardProps } from './ProgressToTargetCard';
