@@ -132,3 +132,27 @@ export function formatDisplayDate(isoDate?: string): string {
   if (!monthLabel || Number.isNaN(day)) return isoDate;
   return `${day} ${monthLabel}`;
 }
+
+export function formatDdmmyyyy(isoDate: string): string {
+  const parts = isoDate.slice(0, 10).split('-');
+  if (parts.length !== 3) return isoDate;
+  return `${parts[2]}-${parts[1]}-${parts[0]}`;
+}
+
+export function addDaysIsoDate(baseIsoDate: string, daysToAdd: number): string {
+  const [y, m, d] = baseIsoDate.slice(0, 10).split('-').map(Number);
+  const date = new Date(y, m - 1, d + daysToAdd);
+  return toIsoDate(date.getFullYear(), date.getMonth(), date.getDate());
+}
+
+export function getDaysBetweenIsoDates(startIso: string, endIso: string): number {
+  const [sy, sm, sd] = startIso.slice(0, 10).split('-').map(Number);
+  const [ey, em, ed] = endIso.slice(0, 10).split('-').map(Number);
+  const startMs = new Date(sy, sm - 1, sd).getTime();
+  const endMs = new Date(ey, em - 1, ed).getTime();
+  return Math.round((endMs - startMs) / (1000 * 60 * 60 * 24));
+}
+
+export function getMonthShortLabel(monthIndex: number): string {
+  return SHORT_MONTHS[monthIndex] ?? '';
+}

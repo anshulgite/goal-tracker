@@ -6,6 +6,8 @@
 import type {
   Goal,
   GoalHealthStatus,
+  GoalStep,
+  GoalType,
   Habit,
   HeatmapLevel,
   HeatmapRow,
@@ -16,7 +18,75 @@ import type {
   StatsRange,
   Task,
 } from '@/types';
-import { formatDisplayDate, getRecentIsoDates, getTodayIsoDate, toIsoDate } from '@/utils/dateUtils';
+import {
+  formatDisplayDate,
+  getDaysBetweenIsoDates,
+  getRecentIsoDates,
+  getTodayIsoDate,
+  toIsoDate,
+} from '@/utils/dateUtils';
+
+export interface GoalPaceDraft {
+  type: GoalType;
+  targetValue?: number;
+  currentValue?: number;
+  unit?: string;
+  steps?: readonly GoalStep[];
+  startDate: string; // 'YYYY-MM-DD'
+  deadline: string; // 'YYYY-MM-DD'
+}
+
+export function calculateGoalPaceSummary(draft: GoalPaceDraft): string {
+  const days = getDaysBetweenIsoDates(draft.startDate, draft.deadline);
+  if (days < 0) {
+    return 'Deadline should be on or after the start date';
+  }
+
+  const effectiveDays = Math.max(days, 1);
+  const weeks = Math.max(effectiveDays / 7, 1);
+
+  if (draft.type === 'checklist') {
+    const stepCount = draft.steps?.length ?? 0;
+    if (stepCount === 0) {
+      return 'Add steps to see your suggested pace';
+    }
+    const remainingSteps = draft.steps
+      ? draft.steps.filter((step) => !step.isCompleted).length
+      : stepCount;
+    if (remainingSteps === 0) {
+      return 'All steps already completed!';
+    }
+    const everyDays = Math.max(1, Math.round(effectiveDays / remainingSteps));
+    const unit = remainingSteps === 1 ? 'step' : 'steps';
+    return `${remainingSteps} ${unit}, about one every ${everyDays} ${everyDays === 1 ? 'day' : 'days'}`;
+  }
+
+  const target = draft.targetValue ?? 0;
+  const done = draft.currentValue ?? 0;
+  const unit = (draft.unit ?? '').trim();
+
+  if (target <= 0) {
+    return 'Enter a target to see your suggested pace';
+  }
+
+  const remaining = target - done;
+  if (remaining <= 0) {
+    return 'Target already reached!';
+  }
+
+  const perWeek = remaining / weeks;
+
+  if (draft.type === 'count') {
+    const rounded = Math.max(1, Math.round(perWeek));
+    return unit ? `About ${rounded} a week (${unit})` : `About ${rounded} a week`;
+  }
+
+  // amount
+  const formatted = perWeek.toFixed(1);
+  return unit
+    ? `About ${formatted} ${unit} a week gets you there`
+    : `About ${formatted} a week gets you there`;
+}
 
 export interface CalculateProgressInput {
   goals: Goal[];

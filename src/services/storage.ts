@@ -8,11 +8,12 @@
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import type { AppDataSnapshot, Habit, MoodEntry } from '@/types';
+import type { AppDataSnapshot, Goal, Habit, MoodEntry } from '@/types';
 
 const STORAGE_KEYS = {
   themeMode: '@goal_tracker/theme_mode',
   habits: '@goal_tracker/habits_v2',
+  goals: '@goal_tracker/goals_v2',
   moods: '@goal_tracker/moods_v2',
 } as const;
 
@@ -21,6 +22,7 @@ export type ThemePreference = 'light' | 'dark';
 export interface DataRepository {
   loadAll(): Promise<Partial<AppDataSnapshot>>;
   saveHabits(habits: Habit[]): Promise<void>;
+  saveGoals(goals: Goal[]): Promise<void>;
   saveMoods(moods: MoodEntry[]): Promise<void>;
   loadThemePreference(): Promise<ThemePreference | null>;
   saveThemePreference(mode: ThemePreference): Promise<void>;
@@ -35,15 +37,17 @@ export function createDataRepository(): DataRepository {
     async loadAll(): Promise<Partial<AppDataSnapshot>> {
       if (!isClientRuntime()) return {};
       try {
-        const [rawHabits, rawMoods] = await Promise.all([
+        const [rawHabits, rawGoals, rawMoods] = await Promise.all([
           AsyncStorage.getItem(STORAGE_KEYS.habits),
+          AsyncStorage.getItem(STORAGE_KEYS.goals),
           AsyncStorage.getItem(STORAGE_KEYS.moods),
         ]);
 
         const habits = rawHabits ? (JSON.parse(rawHabits) as Habit[]) : undefined;
+        const goals = rawGoals ? (JSON.parse(rawGoals) as Goal[]) : undefined;
         const moods = rawMoods ? (JSON.parse(rawMoods) as MoodEntry[]) : undefined;
 
-        return { habits, moods };
+        return { habits, goals, moods };
       } catch {
         return {};
       }
@@ -53,6 +57,15 @@ export function createDataRepository(): DataRepository {
       if (!isClientRuntime()) return;
       try {
         await AsyncStorage.setItem(STORAGE_KEYS.habits, JSON.stringify(habits));
+      } catch {
+        // Ignore storage write errors gracefully in v1
+      }
+    },
+
+    async saveGoals(goals: Goal[]): Promise<void> {
+      if (!isClientRuntime()) return;
+      try {
+        await AsyncStorage.setItem(STORAGE_KEYS.goals, JSON.stringify(goals));
       } catch {
         // Ignore storage write errors gracefully in v1
       }

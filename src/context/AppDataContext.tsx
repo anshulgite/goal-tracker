@@ -13,11 +13,13 @@ import type {
   Meeting,
   MoodEntry,
   MoodOption,
+  NewGoalInput,
+  NewHabitInput,
   Plan,
   ProgressSummary,
   Task,
 } from '@/types';
-import { getTodayIsoDate, toIsoDate } from '@/utils/dateUtils';
+import { formatDisplayDate, getTodayIsoDate, toIsoDate } from '@/utils/dateUtils';
 import { calculateProgressSummary } from '@/utils/progressUtils';
 
 const repository = createDataRepository();
@@ -276,6 +278,8 @@ export interface AppDataContextValue {
   todayMood: MoodOption | null;
   selectedGoalId: string | null;
   setSelectedGoalId: (goalId: string | null) => void;
+  addHabit: (input: NewHabitInput) => void;
+  addGoal: (input: NewGoalInput) => void;
   toggleHabitToday: (habitId: string) => void;
   toggleHabitForDate: (habitId: string, isoDate: string) => void;
   setTodayMood: (mood: MoodOption) => void;
@@ -290,7 +294,7 @@ export interface AppDataProviderProps {
 }
 
 export function AppDataProvider({ children }: AppDataProviderProps) {
-  const [goals] = useState<Goal[]>(SEED_GOALS);
+  const [goals, setGoals] = useState<Goal[]>(SEED_GOALS);
   const [plans] = useState<Plan[]>([]);
   const [tasks] = useState<Task[]>([]);
   const [meetings] = useState<Meeting[]>([]);
@@ -306,6 +310,9 @@ export function AppDataProvider({ children }: AppDataProviderProps) {
       if (snapshot.habits && snapshot.habits.length > 0) {
         setHabits(snapshot.habits);
       }
+      if (snapshot.goals && snapshot.goals.length > 0) {
+        setGoals(snapshot.goals);
+      }
       if (snapshot.moods && snapshot.moods.length > 0) {
         setMoods(snapshot.moods);
       }
@@ -314,6 +321,82 @@ export function AppDataProvider({ children }: AppDataProviderProps) {
     return () => {
       active = false;
     };
+  }, []);
+
+  const addHabit = useCallback((input: NewHabitInput) => {
+    const trimmedTitle = input.title.trim();
+    if (!trimmedTitle) return;
+
+    const timestamp = new Date().toISOString();
+    const subtitle = input.reminderTime
+      ? `Reminder ${input.reminderTime}`
+      : 'Daily habit';
+
+    const newHabit: Habit = {
+      id: `habit-${Date.now()}`,
+      title: trimmedTitle,
+      shortTitle: trimmedTitle.length > 12 ? `${trimmedTitle.slice(0, 11).trim()}…` : trimmedTitle,
+      subtitle,
+      showOnToday: true,
+      repeatDays: input.repeatDays.length > 0 ? [...input.repeatDays].sort((a, b) => a - b) : [0, 1, 2, 3, 4],
+      reminderTime: input.reminderTime,
+      completedDates: {},
+      streakDays: 0,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    };
+
+    setHabits((prev) => {
+      const updated = [...prev, newHabit];
+      void repository.saveHabits(updated);
+      return updated;
+    });
+  }, []);
+
+  const addGoal = useCallback((input: NewGoalInput) => {
+    const trimmedTitle = input.title.trim();
+    if (!trimmedTitle) return;
+
+    const timestamp = new Date().toISOString();
+    const isChecklist = input.type === 'checklist';
+    const steps = isChecklist ? (input.steps ?? []) : undefined;
+    const completedSteps = steps ? steps.filter((step) => step.isCompleted).length : 0;
+
+    const targetValue = isChecklist ? steps?.length ?? 0 : Math.max(0, input.targetValue ?? 0);
+    const currentValue = isChecklist ? completedSteps : Math.max(0, input.currentValue ?? 0);
+    const unit = isChecklist ? 'steps' : (input.unit ?? '').trim();
+
+    const newGoal: Goal = {
+      id: `goal-${Date.now()}`,
+      title: trimmedTitle,
+      shortTitle: trimmedTitle.length > 14 ? `${trimmedTitle.slice(0, 13).trim()}…` : trimmedTitle,
+      type: input.type,
+      category: 'Personal',
+      startDate: input.startDate,
+      deadline: input.deadline,
+      targetDate: input.deadline,
+      dueLabel: formatDisplayDate(input.deadline),
+      status: 'active',
+      healthStatus: 'on_track',
+      currentValue,
+      targetValue,
+      unit: unit || undefined,
+      unitLabel: unit || (isChecklist ? 'steps' : 'units'),
+      paceUnitLabel: unit || (isChecklist ? 'steps' : undefined),
+      steps,
+      why: input.why?.trim() || undefined,
+      reward: input.reward?.trim() || undefined,
+      reminderTime: input.reminderTime,
+      activityLogs: {},
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    };
+
+    setGoals((prev) => {
+      const updated = [...prev, newGoal];
+      void repository.saveGoals(updated);
+      return updated;
+    });
   }, []);
 
   const toggleHabitForDate = useCallback((habitId: string, isoDate: string) => {
@@ -398,6 +481,8 @@ export function AppDataProvider({ children }: AppDataProviderProps) {
       todayMood,
       selectedGoalId,
       setSelectedGoalId,
+      addHabit,
+      addGoal,
       toggleHabitToday,
       toggleHabitForDate,
       setTodayMood,
@@ -414,6 +499,8 @@ export function AppDataProvider({ children }: AppDataProviderProps) {
       moods,
       todayMood,
       selectedGoalId,
+      addHabit,
+      addGoal,
       toggleHabitToday,
       toggleHabitForDate,
       setTodayMood,

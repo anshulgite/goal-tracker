@@ -3,6 +3,9 @@
  */
 
 export { ActivityHeatmapCard, type ActivityHeatmapCardProps } from './ActivityHeatmapCard';
+export { ChecklistStepsInput, type ChecklistStepsInputProps } from './ChecklistStepsInput';
+export { DatePickerModal, type DatePickerModalProps } from './DatePickerModal';
+export { DayOfWeekSelector, type DayOfWeekSelectorProps } from './DayOfWeekSelector';
 export { GoalProgressCard, type GoalProgressCardProps } from './GoalProgressCard';
 export { HabitCard, type HabitCardProps } from './HabitCard';
 export { HabitTrackerGrid, type HabitTrackerGridProps } from './HabitTrackerGrid';

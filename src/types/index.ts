@@ -5,6 +5,7 @@
 
 export type GoalStatus = 'active' | 'completed' | 'paused' | 'archived';
 export type GoalHealthStatus = 'on_track' | 'at_risk' | 'behind';
+export type GoalType = 'count' | 'amount' | 'checklist';
 export type PlanStatus = 'not_started' | 'in_progress' | 'completed';
 export type TaskPriority = 'low' | 'medium' | 'high';
 export type TaskStatus = 'todo' | 'in_progress' | 'done';
@@ -40,11 +41,21 @@ export interface Habit {
   shortTitle?: string; // Compact label used in Tracker & Stats grids
   subtitle: string;
   showOnToday?: boolean; // True for core habits shown on Today checklist
+  /** Days of week this habit repeats: 0 = Mon ... 6 = Sun. */
+  repeatDays?: number[];
+  /** Optional reminder time label (e.g., '06:00 AM'). */
+  reminderTime?: string;
   /** Completion map keyed by ISO date ('YYYY-MM-DD') -> true/false. */
   completedDates: Record<string, boolean>;
   streakDays: number;
   createdAt: string; // ISO-8601 timestamp
   updatedAt: string;
+}
+
+export interface NewHabitInput {
+  title: string;
+  repeatDays: number[];
+  reminderTime?: string;
 }
 
 export interface MoodEntry {
@@ -54,25 +65,53 @@ export interface MoodEntry {
   updatedAt: string; // ISO-8601 timestamp
 }
 
+export interface GoalStep {
+  id: string;
+  title: string;
+  isCompleted: boolean;
+}
+
 export interface Goal {
   id: string;
   title: string;
   shortTitle?: string; // Compact label used in Stats heatmap & target list
+  type?: GoalType;
   description?: string;
   category: string;
-  targetDate?: string; // ISO date: 'YYYY-MM-DD'
+  startDate?: string; // ISO date: 'YYYY-MM-DD'
+  deadline?: string; // ISO date: 'YYYY-MM-DD'
+  targetDate?: string; // ISO date: 'YYYY-MM-DD' (kept in sync with deadline)
   dueLabel?: string; // Display shorthand e.g., '31 Mar'
   status: GoalStatus;
   healthStatus?: GoalHealthStatus;
   currentValue?: number;
   targetValue?: number;
-  unitLabel?: string; // e.g., 'books', 'km', 'milestones'
+  unit?: string; // e.g., 'books', 'km'
+  unitLabel?: string; // Display unit label e.g., 'books', 'km', 'milestones'
   paceUnitLabel?: string; // Singular/plural unit for pace text e.g., 'book', 'km', 'steps'
+  steps?: GoalStep[];
+  why?: string;
+  reward?: string;
+  reminderTime?: string; // e.g., '06:00 AM'
   /** Activity intensity map keyed by ISO date ('YYYY-MM-DD') -> level 1..4. */
   activityLogs?: Record<string, HeatmapLevel>;
   color?: string;
   createdAt: string; // ISO-8601 timestamp
   updatedAt: string;
+}
+
+export interface NewGoalInput {
+  title: string;
+  type: GoalType;
+  targetValue?: number;
+  unit?: string;
+  currentValue?: number;
+  steps?: GoalStep[];
+  startDate: string; // ISO date: 'YYYY-MM-DD'
+  deadline: string; // ISO date: 'YYYY-MM-DD'
+  why?: string;
+  reward?: string;
+  reminderTime?: string;
 }
 
 export interface Plan {

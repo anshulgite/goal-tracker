@@ -50,7 +50,7 @@ function RootNavigator() {
         <Stack.Screen name="goal/[id]" options={{ title: 'Goal Detail' }} />
         <Stack.Screen
           name="modal/add"
-          options={{ presentation: 'modal', title: 'Quick Add' }}
+          options={{ presentation: 'modal', headerShown: false }}
         />
       </Stack>
     </ThemeProvider>
