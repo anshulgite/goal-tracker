@@ -17,12 +17,14 @@ export interface SegmentedToggleProps<T extends string> {
   options: readonly SegmentOption<T>[];
   selectedValue: T;
   onSelect: (value: T) => void;
+  compact?: boolean;
 }
 
 export function SegmentedToggle<T extends string>({
   options,
   selectedValue,
   onSelect,
+  compact = false,
 }: SegmentedToggleProps<T>) {
   const colors = useThemeColors();
 
@@ -42,6 +44,7 @@ export function SegmentedToggle<T extends string>({
             onPress={() => onSelect(option.value)}
             style={({ pressed }) => [
               styles.segment,
+              compact && styles.segmentCompact,
               isActive && {
                 backgroundColor: colors.card,
                 borderColor: colors.border,
@@ -49,8 +52,9 @@ export function SegmentedToggle<T extends string>({
               pressed && styles.pressed,
             ]}>
             <Text
+              numberOfLines={1}
               style={[
-                styles.label,
+                compact ? styles.labelCompact : styles.label,
                 { color: isActive ? option.activeColor : colors.muted },
                 isActive && styles.activeLabel,
               ]}>
@@ -80,8 +84,16 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'transparent',
   },
+  segmentCompact: {
+    paddingVertical: Spacing.two,
+    paddingHorizontal: Spacing.one,
+  },
   label: {
     ...Typography.body,
+    fontWeight: '500',
+  },
+  labelCompact: {
+    ...Typography.label,
     fontWeight: '500',
   },
   activeLabel: {

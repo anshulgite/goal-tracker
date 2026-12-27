@@ -2,14 +2,17 @@
  * Barrel export for shared, reusable UI components.
  */
 
+export { ActivityHeatmapCard, type ActivityHeatmapCardProps } from './ActivityHeatmapCard';
 export { GoalProgressCard, type GoalProgressCardProps } from './GoalProgressCard';
 export { HabitCard, type HabitCardProps } from './HabitCard';
 export { HabitTrackerGrid, type HabitTrackerGridProps } from './HabitTrackerGrid';
 export { MoodSelectorCard, type MoodSelectorCardProps } from './MoodSelectorCard';
 export { MoodTrendChart, type MoodTrendChartProps } from './MoodTrendChart';
+export { ProgressToTargetCard, type ProgressToTargetCardProps } from './ProgressToTargetCard';
 export {
   SegmentedToggle,
   type SegmentOption,
   type SegmentedToggleProps,
 } from './SegmentedToggle';
+export { StatsSummaryCard, type StatsSummaryCardProps } from './StatsSummaryCard';
 export { WeekRangeSelector, type WeekRangeSelectorProps } from './WeekRangeSelector';

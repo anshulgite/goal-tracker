@@ -119,7 +119,7 @@ export default function TabsLayout() {
       }}>
       <Tabs.Screen name="index" options={{ title: 'Today', headerShown: false }} />
       <Tabs.Screen name="tracker" options={{ title: 'Tracker', headerShown: false }} />
-      <Tabs.Screen name="stats" options={{ title: 'Stats' }} />
+      <Tabs.Screen name="stats" options={{ title: 'Stats', headerShown: false }} />
     </Tabs>
   );
 }

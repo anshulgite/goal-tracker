@@ -11,6 +11,9 @@ export type TaskStatus = 'todo' | 'in_progress' | 'done';
 
 export type MoodOption = 'happy' | 'blank' | 'sad' | 'stressed' | 'tired';
 
+export type HeatmapLevel = 0 | 1 | 2 | 3 | 4;
+export type StatsRange = 'week' | 'month' | 'year';
+
 export interface WeekRange {
   id: string;
   label: string;
@@ -19,12 +22,24 @@ export interface WeekRange {
   days: number[];
 }
 
+export interface StatMetric {
+  label: string;
+  value: string;
+}
+
+export interface HeatmapRow {
+  id: string;
+  label: string;
+  levels: readonly HeatmapLevel[];
+  tooltipPrefix?: string;
+}
+
 export interface Habit {
   id: string;
   title: string;
-  shortTitle?: string; // Compact label used in the Tracker matrix (e.g., 'Water')
+  shortTitle?: string; // Compact label used in Tracker & Stats grids
   subtitle: string;
-  showOnToday?: boolean; // True for core habits shown on the Today checklist
+  showOnToday?: boolean; // True for core habits shown on Today checklist
   /** Completion map keyed by ISO date ('YYYY-MM-DD') -> true/false. */
   completedDates: Record<string, boolean>;
   streakDays: number;
@@ -42,6 +57,7 @@ export interface MoodEntry {
 export interface Goal {
   id: string;
   title: string;
+  shortTitle?: string; // Compact label used in Stats heatmap & target list
   description?: string;
   category: string;
   targetDate?: string; // ISO date: 'YYYY-MM-DD'
@@ -51,6 +67,9 @@ export interface Goal {
   currentValue?: number;
   targetValue?: number;
   unitLabel?: string; // e.g., 'books', 'km', 'milestones'
+  paceUnitLabel?: string; // Singular/plural unit for pace text e.g., 'book', 'km', 'steps'
+  /** Activity intensity map keyed by ISO date ('YYYY-MM-DD') -> level 1..4. */
+  activityLogs?: Record<string, HeatmapLevel>;
   color?: string;
   createdAt: string; // ISO-8601 timestamp
   updatedAt: string;

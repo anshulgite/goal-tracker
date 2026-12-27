@@ -1,38 +1,173 @@
 /**
- * Stats tab placeholder screen.
+ * Statistics screen: Habits & Goals KPIs, 5-level activity heatmaps, and
+ * Progress-to-target pace projections (Goals tab).
  */
 
-import { StyleSheet, Text, View } from 'react-native';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { router } from 'expo-router';
+import { useMemo, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { Spacing, Typography } from '@/constants/theme';
-import { useThemeColors } from '@/hooks/useThemeColors';
+import {
+  ActivityHeatmapCard,
+  ProgressToTargetCard,
+  SegmentedToggle,
+  StatsSummaryCard,
+  type SegmentOption,
+} from '@/components';
+import { Radius, Spacing, Typography } from '@/constants/theme';
+import { useAppData } from '@/context/AppDataContext';
+import { useAppTheme } from '@/context/ThemeContext';
+import type { StatsRange } from '@/types';
+import {
+  buildGoalHeatmapRows,
+  buildHabitHeatmapRows,
+  buildHeatmapColumns,
+  getGoalKpiMetrics,
+  getHabitKpiMetrics,
+} from '@/utils/progressUtils';
+
+type StatsTab = 'habits' | 'goals';
 
 export default function StatsScreen() {
-  const colors = useThemeColors();
+  const { colors, isDark, toggleTheme } = useAppTheme();
+  const { habits, goals } = useAppData();
+
+  const [activeTab, setActiveTab] = useState<StatsTab>('habits');
+  const [range, setRange] = useState<StatsRange>('week');
+
+  const modeOptions = useMemo<readonly SegmentOption<StatsTab>[]>(
+    () => [
+      { value: 'habits', label: 'Habits', activeColor: colors.habit },
+      { value: 'goals', label: 'Goals', activeColor: colors.goal },
+    ],
+    [colors.habit, colors.goal]
+  );
+
+  const rangeOptions = useMemo<readonly SegmentOption<StatsRange>[]>(
+    () => [
+      { value: 'week', label: '1 week', activeColor: colors.text },
+      { value: 'month', label: '1 month', activeColor: colors.text },
+      { value: 'year', label: '1 year', activeColor: colors.text },
+    ],
+    [colors.text]
+  );
+
+  const metrics = useMemo(
+    () =>
+      activeTab === 'habits'
+        ? getHabitKpiMetrics(habits, range)
+        : getGoalKpiMetrics(goals, range),
+    [activeTab, habits, goals, range]
+  );
+
+  const columns = useMemo(() => buildHeatmapColumns(range), [range]);
+
+  const heatmapRows = useMemo(
+    () =>
+      activeTab === 'habits'
+        ? buildHabitHeatmapRows(habits, range)
+        : buildGoalHeatmapRows(goals, range),
+    [activeTab, habits, goals, range]
+  );
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <Text style={[styles.title, { color: colors.text }]}>Stats</Text>
-      <Text style={[styles.subtitle, { color: colors.muted }]}>
-        Placeholder — analytics for All Goals & filtered goal will live here.
-      </Text>
-    </View>
+    <SafeAreaView
+      edges={['top']}
+      style={[styles.safeArea, { backgroundColor: colors.background }]}>
+      <ScrollView
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}>
+        {/* Header */}
+        <View style={styles.headerRow}>
+          <Text style={[styles.title, { color: colors.text }]}>Statistics</Text>
+
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+            onPress={toggleTheme}
+            style={({ pressed }) => [
+              styles.themeButton,
+              { backgroundColor: colors.card, borderColor: colors.border },
+              pressed && styles.pressed,
+            ]}>
+            <Ionicons
+              name={isDark ? 'sunny-outline' : 'moon-outline'}
+              size={20}
+              color={colors.text}
+            />
+          </Pressable>
+        </View>
+
+        {/* Habits | Goals Toggle */}
+        <SegmentedToggle
+          options={modeOptions}
+          selectedValue={activeTab}
+          onSelect={setActiveTab}
+        />
+
+        {/* 1 week | 1 month | 1 year Toggle */}
+        <SegmentedToggle
+          options={rangeOptions}
+          selectedValue={range}
+          onSelect={setRange}
+          compact
+        />
+
+        {/* 3-Column KPI Card */}
+        <StatsSummaryCard metrics={metrics} />
+
+        {/* 5-Level Activity Heatmap */}
+        <ActivityHeatmapCard
+          rows={heatmapRows}
+          columns={columns}
+          levels={activeTab === 'habits' ? colors.habitLevels : colors.goalLevels}
+          scrollable={range !== 'week'}
+        />
+
+        {/* Progress to Target (Goals tab only) */}
+        {activeTab === 'goals' ? (
+          <ProgressToTargetCard
+            goals={goals}
+            onPressGoal={(goalId) =>
+              router.push({ pathname: '/goal/[id]', params: { id: goalId } })
+            }
+          />
+        ) : null}
+      </ScrollView>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  safeArea: {
     flex: 1,
+  },
+  content: {
+    paddingHorizontal: Spacing.three,
+    paddingTop: Spacing.two,
+    paddingBottom: Spacing.five,
+    gap: Spacing.three,
+  },
+  headerRow: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    padding: Spacing.four,
+    justifyContent: 'space-between',
     gap: Spacing.two,
   },
   title: {
     ...Typography.title,
   },
-  subtitle: {
-    ...Typography.body,
-    textAlign: 'center',
+  themeButton: {
+    width: 42,
+    height: 42,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pressed: {
+    opacity: 0.75,
   },
 });

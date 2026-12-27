@@ -1,10 +1,22 @@
 /**
- * Pure progress and analytics calculation helpers.
- * Rule: Never compute progress percentages or streaks directly inside screen files.
+ * Pure progress, KPI, heatmap, and pace-projection helpers.
+ * Rule: Never compute progress percentages, streaks, or projections inside screen files.
  */
 
-import type { Goal, GoalHealthStatus, Habit, Meeting, Plan, ProgressSummary, Task } from '@/types';
-import { getRecentIsoDates, getTodayIsoDate } from '@/utils/dateUtils';
+import type {
+  Goal,
+  GoalHealthStatus,
+  Habit,
+  HeatmapLevel,
+  HeatmapRow,
+  Meeting,
+  Plan,
+  ProgressSummary,
+  StatMetric,
+  StatsRange,
+  Task,
+} from '@/types';
+import { formatDisplayDate, getRecentIsoDates, getTodayIsoDate, toIsoDate } from '@/utils/dateUtils';
 
 export interface CalculateProgressInput {
   goals: Goal[];
@@ -17,6 +29,14 @@ export interface CalculateProgressInput {
 export function clampPercent(value: number): number {
   if (Number.isNaN(value)) return 0;
   return Math.max(0, Math.min(100, Math.round(value)));
+}
+
+function toHeatmapLevel(ratio: number): HeatmapLevel {
+  if (ratio <= 0) return 0;
+  if (ratio < 0.25) return 1;
+  if (ratio < 0.5) return 2;
+  if (ratio < 0.8) return 3;
+  return 4;
 }
 
 export function getGoalCardPercent(goal: Goal): number {
@@ -61,6 +81,60 @@ export function getGoalSummaryText(goal: Goal): string {
   return progressPart || duePart;
 }
 
+export function getGoalStatsRowLabel(goal: Goal): string {
+  const label = goal.shortTitle ?? goal.title;
+  const current = goal.currentValue ?? 0;
+  const target = goal.targetValue ?? 0;
+  if (goal.unitLabel === 'km') {
+    return `${label.replace(/\s+\d+\s*km$/i, '')} · ${current}/${target} km`;
+  }
+  return `${label} · ${current}/${target}`;
+}
+
+export function getGoalPaceProjection(goal: Goal, today: Date = new Date()): string {
+  const current = goal.currentValue ?? 0;
+  const target = goal.targetValue ?? 0;
+  const remaining = Math.max(target - current, 0);
+  const dueText = goal.dueLabel ?? (goal.targetDate ? formatDisplayDate(goal.targetDate) : '');
+
+  if (remaining === 0) {
+    return dueText ? `Target reached ahead of ${dueText}` : 'Target reached';
+  }
+
+  if (!goal.targetDate) {
+    return `${remaining} ${goal.unitLabel ?? 'left'} remaining`;
+  }
+
+  const targetTime = new Date(`${goal.targetDate}T00:00:00`).getTime();
+  const todayTime = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
+  const daysLeft = Math.max(Math.ceil((targetTime - todayTime) / (1000 * 60 * 60 * 24)), 1);
+  const weeksLeft = Math.max(daysLeft / 7, 1);
+  const monthsLeft = Math.max(daysLeft / 30, 1);
+
+  if (goal.healthStatus === 'at_risk' && goal.unitLabel === 'km') {
+    const perWeekNeeded = (remaining / weeksLeft).toFixed(1);
+    const currentPacePerDay = current > 0 ? current / 30 : 0.7;
+    const projectedDays = Math.ceil(remaining / currentPacePerDay);
+    const projectedDate = new Date(todayTime + projectedDays * 24 * 60 * 60 * 1000);
+    const projectedIso = toIsoDate(
+      projectedDate.getFullYear(),
+      projectedDate.getMonth(),
+      projectedDate.getDate()
+    );
+    return `${perWeekNeeded} km a week needed · at this pace ${formatDisplayDate(projectedIso)}`;
+  }
+
+  if (daysLeft >= 45 && remaining / monthsLeft <= 3) {
+    const perMonth = Math.max(1, Math.round(remaining / monthsLeft));
+    const unit = goal.paceUnitLabel ?? (goal.unitLabel ?? 'step');
+    return `About ${perMonth} ${unit} a month to finish by ${dueText}`;
+  }
+
+  const perWeek = Math.max(1, Math.round(remaining / weeksLeft));
+  const unit = goal.paceUnitLabel ?? (goal.unitLabel ?? 'steps');
+  return `About ${perWeek} ${unit} a week to finish by ${dueText}`;
+}
+
 export function isHabitCompletedOnDate(habit: Habit, isoDate: string): boolean {
   return Boolean(habit.completedDates[isoDate]);
 }
@@ -91,6 +165,178 @@ export function countCompletedHabitsToday(
 export function getBestHabitStreak(habits: Habit[]): number {
   if (habits.length === 0) return 0;
   return Math.max(...habits.map((habit) => habit.streakDays));
+}
+
+function getDateWindow(range: StatsRange, endDate: Date = new Date()): string[] {
+  if (range === 'week') return getRecentIsoDates(7, endDate);
+  if (range === 'month') return getRecentIsoDates(28, endDate);
+  return getRecentIsoDates(168, endDate);
+}
+
+function getTrailingCompletionRatio(habit: Habit, endIso: string, windowSize: number): number {
+  const [y, m, d] = endIso.split('-').map(Number);
+  const endDate = new Date(y, m - 1, d);
+  const trailing = getRecentIsoDates(windowSize, endDate);
+  let done = 0;
+  for (const date of trailing) {
+    if (habit.completedDates[date]) done += 1;
+  }
+  return done / windowSize;
+}
+
+export function getHabitKpiMetrics(
+  habits: readonly Habit[],
+  range: StatsRange,
+  endDate: Date = new Date()
+): readonly [StatMetric, StatMetric, StatMetric] {
+  const windowDates = getDateWindow(range, endDate);
+  const totalSlots = habits.length * windowDates.length;
+  let completedSlots = 0;
+  let activeDays = 0;
+
+  for (const date of windowDates) {
+    let anyDone = false;
+    for (const habit of habits) {
+      if (habit.completedDates[date]) {
+        completedSlots += 1;
+        anyDone = true;
+      }
+    }
+    if (anyDone) activeDays += 1;
+  }
+
+  const completionPct = totalSlots > 0 ? clampPercent((completedSlots / totalSlots) * 100) : 0;
+  const bestStreak = getBestHabitStreak([...habits]);
+
+  return [
+    { value: `${completionPct}%`, label: 'completed' },
+    { value: String(activeDays), label: 'active days' },
+    { value: String(bestStreak), label: 'best streak' },
+  ];
+}
+
+export function getGoalKpiMetrics(
+  goals: readonly Goal[],
+  range: StatsRange,
+  endDate: Date = new Date()
+): readonly [StatMetric, StatMetric, StatMetric] {
+  const windowDates = getDateWindow(range, endDate);
+  const activeGoals = goals.filter((goal) => goal.status === 'active');
+  const onTrackCount = activeGoals.filter((goal) => goal.healthStatus === 'on_track').length;
+
+  let daysLogged = 0;
+  for (const date of windowDates) {
+    const loggedOnDate = activeGoals.some((goal) => (goal.activityLogs?.[date] ?? 0) > 0);
+    if (loggedOnDate) daysLogged += 1;
+  }
+
+  return [
+    { value: String(activeGoals.length), label: 'active goals' },
+    { value: String(onTrackCount), label: 'on track' },
+    { value: String(daysLogged), label: 'days logged' },
+  ];
+}
+
+const WEEKDAY_INITIALS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'] as const;
+
+export function buildHeatmapColumns(range: StatsRange, endDate: Date = new Date()): string[] {
+  if (range === 'week') {
+    return [...WEEKDAY_INITIALS];
+  }
+  if (range === 'month') {
+    const dates = getRecentIsoDates(28, endDate);
+    return dates.map((iso) => String(Number(iso.slice(8, 10))));
+  }
+  const cols: string[] = [];
+  for (let week = 1; week <= 24; week += 1) {
+    cols.push(week % 4 === 1 ? `W${week}` : '');
+  }
+  return cols;
+}
+
+export function buildHabitHeatmapRows(
+  habits: readonly Habit[],
+  range: StatsRange,
+  endDate: Date = new Date()
+): HeatmapRow[] {
+  const visibleHabits = habits.slice(0, 5);
+
+  if (range === 'week') {
+    const dates = getRecentIsoDates(7, endDate);
+    return visibleHabits.map((habit) => ({
+      id: habit.id,
+      label: habit.shortTitle ?? habit.title,
+      levels: dates.map((iso) => {
+        if (!habit.completedDates[iso]) return 0;
+        const ratio = getTrailingCompletionRatio(habit, iso, 4);
+        return Math.max(1, toHeatmapLevel(ratio)) as HeatmapLevel;
+      }),
+    }));
+  }
+
+  if (range === 'month') {
+    const dates = getRecentIsoDates(28, endDate);
+    return visibleHabits.map((habit) => ({
+      id: habit.id,
+      label: habit.shortTitle ?? habit.title,
+      levels: dates.map((iso) => {
+        if (!habit.completedDates[iso]) return 0;
+        const ratio = getTrailingCompletionRatio(habit, iso, 4);
+        return Math.max(1, toHeatmapLevel(ratio)) as HeatmapLevel;
+      }),
+    }));
+  }
+
+  // Year view: 24 weekly buckets
+  const dates = getRecentIsoDates(168, endDate);
+  return visibleHabits.map((habit) => {
+    const levels: HeatmapLevel[] = [];
+    for (let bucket = 0; bucket < 24; bucket += 1) {
+      let count = 0;
+      for (let d = 0; d < 7; d += 1) {
+        if (habit.completedDates[dates[bucket * 7 + d]]) count += 1;
+      }
+      levels.push(toHeatmapLevel(count / 7));
+    }
+    return {
+      id: habit.id,
+      label: habit.shortTitle ?? habit.title,
+      levels,
+    };
+  });
+}
+
+export function buildGoalHeatmapRows(
+  goals: readonly Goal[],
+  range: StatsRange,
+  endDate: Date = new Date()
+): HeatmapRow[] {
+  if (range === 'week' || range === 'month') {
+    const dates = getRecentIsoDates(range === 'week' ? 7 : 28, endDate);
+    return goals.map((goal) => ({
+      id: goal.id,
+      label: goal.shortTitle ?? goal.title,
+      levels: dates.map((iso) => goal.activityLogs?.[iso] ?? 0),
+    }));
+  }
+
+  const dates = getRecentIsoDates(168, endDate);
+  return goals.map((goal) => {
+    const levels: HeatmapLevel[] = [];
+    for (let bucket = 0; bucket < 24; bucket += 1) {
+      let maxLevel: HeatmapLevel = 0;
+      for (let d = 0; d < 7; d += 1) {
+        const level = goal.activityLogs?.[dates[bucket * 7 + d]] ?? 0;
+        if (level > maxLevel) maxLevel = level;
+      }
+      levels.push(maxLevel);
+    }
+    return {
+      id: goal.id,
+      label: goal.shortTitle ?? goal.title,
+      levels,
+    };
+  });
 }
 
 export function calculateGoalProgress(goalId: string, tasks: Task[]): number {
