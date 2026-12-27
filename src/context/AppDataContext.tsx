@@ -1,0 +1,402 @@
+/**
+ * Global application state and data access provider.
+ * Backend analogy: Dependency Injection container + reactive in-memory cache
+ * backed by the DataRepository layer.
+ */
+
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+
+import { createDataRepository } from '@/services/storage';
+import type {
+  Goal,
+  Habit,
+  Meeting,
+  MoodEntry,
+  MoodOption,
+  Plan,
+  ProgressSummary,
+  Task,
+} from '@/types';
+import { getTodayIsoDate, toIsoDate } from '@/utils/dateUtils';
+import { calculateProgressSummary } from '@/utils/progressUtils';
+
+const repository = createDataRepository();
+
+const INITIAL_TIMESTAMP = '2026-12-27T08:00:00.000Z';
+
+function buildMonthCompletionMap(
+  year: number,
+  monthIndex: number,
+  doneDays: readonly number[]
+): Record<string, boolean> {
+  const map: Record<string, boolean> = {};
+  for (const day of doneDays) {
+    map[toIsoDate(year, monthIndex, day)] = true;
+  }
+  return map;
+}
+
+const SEED_YEAR = 2026;
+const SEED_MONTH_INDEX = 11; // December (0-indexed)
+
+const SEED_HABITS: Habit[] = [
+  {
+    id: 'habit-wake',
+    title: 'Wake by 6',
+    shortTitle: 'Wake by 6',
+    subtitle: 'Morning routine',
+    showOnToday: false,
+    completedDates: buildMonthCompletionMap(
+      SEED_YEAR,
+      SEED_MONTH_INDEX,
+      [1, 2, 3, 5, 6, 8, 9, 10, 12, 14, 15, 16, 17, 19, 20, 23, 24, 25, 26]
+    ),
+    streakDays: 4,
+    createdAt: INITIAL_TIMESTAMP,
+    updatedAt: INITIAL_TIMESTAMP,
+  },
+  {
+    id: 'habit-exercise',
+    title: 'Exercise',
+    shortTitle: 'Exercise',
+    subtitle: '30 minutes',
+    showOnToday: true,
+    completedDates: buildMonthCompletionMap(
+      SEED_YEAR,
+      SEED_MONTH_INDEX,
+      [1, 2, 4, 5, 6, 8, 9, 11, 12, 13, 15, 16, 17, 18, 20, 21, 22, 24, 25, 27]
+    ),
+    streakDays: 5,
+    createdAt: INITIAL_TIMESTAMP,
+    updatedAt: INITIAL_TIMESTAMP,
+  },
+  {
+    id: 'habit-study',
+    title: 'Study',
+    shortTitle: 'Study',
+    subtitle: '1 hour',
+    showOnToday: true,
+    completedDates: buildMonthCompletionMap(
+      SEED_YEAR,
+      SEED_MONTH_INDEX,
+      [1, 3, 4, 5, 7, 8, 9, 10, 12, 14, 15, 16, 18, 19, 21, 22, 23, 25, 26]
+    ),
+    streakDays: 3,
+    createdAt: INITIAL_TIMESTAMP,
+    updatedAt: INITIAL_TIMESTAMP,
+  },
+  {
+    id: 'habit-no-junk',
+    title: 'No junk',
+    shortTitle: 'No junk',
+    subtitle: 'Clean eating',
+    showOnToday: false,
+    completedDates: buildMonthCompletionMap(
+      SEED_YEAR,
+      SEED_MONTH_INDEX,
+      [1, 2, 3, 4, 6, 7, 9, 10, 11, 13, 14, 15, 16, 17, 19, 20, 21, 22, 24, 25, 26, 27]
+    ),
+    streakDays: 4,
+    createdAt: INITIAL_TIMESTAMP,
+    updatedAt: INITIAL_TIMESTAMP,
+  },
+  {
+    id: 'habit-read',
+    title: 'Read',
+    shortTitle: 'Read',
+    subtitle: '20 minutes',
+    showOnToday: true,
+    completedDates: buildMonthCompletionMap(
+      SEED_YEAR,
+      SEED_MONTH_INDEX,
+      [1, 2, 3, 4, 5, 7, 8, 9, 11, 12, 14, 15, 16, 17, 19, 20, 21, 22, 23, 25, 26]
+    ),
+    streakDays: 8,
+    createdAt: INITIAL_TIMESTAMP,
+    updatedAt: INITIAL_TIMESTAMP,
+  },
+  {
+    id: 'habit-water',
+    title: 'Drink water',
+    shortTitle: 'Water',
+    subtitle: '2-3 litres',
+    showOnToday: true,
+    completedDates: buildMonthCompletionMap(
+      SEED_YEAR,
+      SEED_MONTH_INDEX,
+      [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 26, 27]
+    ),
+    streakDays: 12,
+    createdAt: INITIAL_TIMESTAMP,
+    updatedAt: INITIAL_TIMESTAMP,
+  },
+  {
+    id: 'habit-sleep',
+    title: 'Sleep by 11',
+    shortTitle: 'Sleep by 11',
+    subtitle: 'Rest & recovery',
+    showOnToday: false,
+    completedDates: buildMonthCompletionMap(
+      SEED_YEAR,
+      SEED_MONTH_INDEX,
+      [1, 2, 4, 5, 7, 8, 10, 11, 12, 13, 15, 16, 17, 18, 20, 21, 22, 23, 25, 26, 27]
+    ),
+    streakDays: 3,
+    createdAt: INITIAL_TIMESTAMP,
+    updatedAt: INITIAL_TIMESTAMP,
+  },
+];
+
+const SEED_GOALS: Goal[] = [
+  {
+    id: 'goal-books',
+    title: 'Read 12 books',
+    category: 'Learning',
+    targetDate: '2027-03-31',
+    dueLabel: '31 Mar',
+    status: 'active',
+    healthStatus: 'on_track',
+    currentValue: 9,
+    targetValue: 12,
+    unitLabel: 'books',
+    createdAt: INITIAL_TIMESTAMP,
+    updatedAt: INITIAL_TIMESTAMP,
+  },
+  {
+    id: 'goal-run',
+    title: 'Run 100 km',
+    category: 'Health',
+    targetDate: '2027-02-15',
+    dueLabel: '15 Feb',
+    status: 'active',
+    healthStatus: 'at_risk',
+    currentValue: 42,
+    targetValue: 100,
+    unitLabel: 'km',
+    createdAt: INITIAL_TIMESTAMP,
+    updatedAt: INITIAL_TIMESTAMP,
+  },
+  {
+    id: 'goal-ship',
+    title: 'Ship side project',
+    category: 'Career',
+    targetDate: '2027-01-30',
+    dueLabel: '30 Jan',
+    status: 'active',
+    healthStatus: 'behind',
+    currentValue: 2,
+    targetValue: 10,
+    unitLabel: 'milestones',
+    createdAt: INITIAL_TIMESTAMP,
+    updatedAt: INITIAL_TIMESTAMP,
+  },
+];
+
+// December 1–27 mood wave matching the Tracker design reference
+const SEED_DECEMBER_MOODS: readonly MoodOption[] = [
+  'sad', // 1
+  'blank', // 2
+  'blank', // 3
+  'sad', // 4
+  'happy', // 5
+  'happy', // 6
+  'blank', // 7
+  'stressed', // 8
+  'tired', // 9
+  'sad', // 10
+  'blank', // 11
+  'blank', // 12
+  'happy', // 13
+  'happy', // 14
+  'blank', // 15
+  'sad', // 16
+  'blank', // 17
+  'happy', // 18
+  'blank', // 19
+  'blank', // 20
+  'blank', // 21
+  'sad', // 22
+  'blank', // 23
+  'happy', // 24
+  'sad', // 25
+  'blank', // 26
+  'happy', // 27
+];
+
+const SEED_MOODS: MoodEntry[] = SEED_DECEMBER_MOODS.map((mood, index) => {
+  const date = toIsoDate(SEED_YEAR, SEED_MONTH_INDEX, index + 1);
+  return {
+    id: `mood-${date}`,
+    date,
+    mood,
+    updatedAt: INITIAL_TIMESTAMP,
+  };
+});
+
+export interface AppDataContextValue {
+  goals: Goal[];
+  plans: Plan[];
+  tasks: Task[];
+  meetings: Meeting[];
+  habits: Habit[];
+  todayHabits: Habit[];
+  moods: MoodEntry[];
+  todayMood: MoodOption | null;
+  selectedGoalId: string | null;
+  setSelectedGoalId: (goalId: string | null) => void;
+  toggleHabitToday: (habitId: string) => void;
+  toggleHabitForDate: (habitId: string, isoDate: string) => void;
+  setTodayMood: (mood: MoodOption) => void;
+  progressSummary: ProgressSummary;
+  isLoading: boolean;
+}
+
+const AppDataContext = createContext<AppDataContextValue | null>(null);
+
+export interface AppDataProviderProps {
+  children: React.ReactNode;
+}
+
+export function AppDataProvider({ children }: AppDataProviderProps) {
+  const [goals] = useState<Goal[]>(SEED_GOALS);
+  const [plans] = useState<Plan[]>([]);
+  const [tasks] = useState<Task[]>([]);
+  const [meetings] = useState<Meeting[]>([]);
+  const [habits, setHabits] = useState<Habit[]>(SEED_HABITS);
+  const [moods, setMoods] = useState<MoodEntry[]>(SEED_MOODS);
+  const [selectedGoalId, setSelectedGoalId] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState<boolean>(true);
+
+  useEffect(() => {
+    let active = true;
+    void repository.loadAll().then((snapshot) => {
+      if (!active) return;
+      if (snapshot.habits && snapshot.habits.length > 0) {
+        setHabits(snapshot.habits);
+      }
+      if (snapshot.moods && snapshot.moods.length > 0) {
+        setMoods(snapshot.moods);
+      }
+      setIsLoading(false);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const toggleHabitForDate = useCallback((habitId: string, isoDate: string) => {
+    const dateKey = isoDate.slice(0, 10);
+    setHabits((prev) => {
+      const updated = prev.map((habit) => {
+        if (habit.id !== habitId) return habit;
+        const nextCompleted = !habit.completedDates[dateKey];
+        const nextMap: Record<string, boolean> = {
+          ...habit.completedDates,
+          [dateKey]: nextCompleted,
+        };
+        if (!nextCompleted) {
+          delete nextMap[dateKey];
+        }
+        return {
+          ...habit,
+          completedDates: nextMap,
+          updatedAt: new Date().toISOString(),
+        };
+      });
+      void repository.saveHabits(updated);
+      return updated;
+    });
+  }, []);
+
+  const toggleHabitToday = useCallback(
+    (habitId: string) => {
+      toggleHabitForDate(habitId, getTodayIsoDate());
+    },
+    [toggleHabitForDate]
+  );
+
+  const setTodayMood = useCallback((mood: MoodOption) => {
+    const today = getTodayIsoDate();
+    const timestamp = new Date().toISOString();
+
+    setMoods((prev) => {
+      const existingIndex = prev.findIndex((entry) => entry.date === today);
+      let updated: MoodEntry[];
+
+      if (existingIndex >= 0) {
+        updated = prev.map((entry, idx) =>
+          idx === existingIndex ? { ...entry, mood, updatedAt: timestamp } : entry
+        );
+      } else {
+        updated = [
+          ...prev,
+          { id: `mood-${today}`, date: today, mood, updatedAt: timestamp },
+        ];
+      }
+
+      void repository.saveMoods(updated);
+      return updated;
+    });
+  }, []);
+
+  const todayHabits = useMemo(
+    () => habits.filter((habit) => habit.showOnToday !== false),
+    [habits]
+  );
+
+  const todayMood = useMemo<MoodOption | null>(() => {
+    const today = getTodayIsoDate();
+    return moods.find((entry) => entry.date === today)?.mood ?? null;
+  }, [moods]);
+
+  const progressSummary = useMemo(
+    () => calculateProgressSummary({ goals, plans, tasks, meetings, goalId: selectedGoalId }),
+    [goals, plans, tasks, meetings, selectedGoalId]
+  );
+
+  const value = useMemo<AppDataContextValue>(
+    () => ({
+      goals,
+      plans,
+      tasks,
+      meetings,
+      habits,
+      todayHabits,
+      moods,
+      todayMood,
+      selectedGoalId,
+      setSelectedGoalId,
+      toggleHabitToday,
+      toggleHabitForDate,
+      setTodayMood,
+      progressSummary,
+      isLoading,
+    }),
+    [
+      goals,
+      plans,
+      tasks,
+      meetings,
+      habits,
+      todayHabits,
+      moods,
+      todayMood,
+      selectedGoalId,
+      toggleHabitToday,
+      toggleHabitForDate,
+      setTodayMood,
+      progressSummary,
+      isLoading,
+    ]
+  );
+
+  return <AppDataContext.Provider value={value}>{children}</AppDataContext.Provider>;
+}
+
+export function useAppData(): AppDataContextValue {
+  const context = useContext(AppDataContext);
+  if (!context) {
+    throw new Error('useAppData must be used within an AppDataProvider');
+  }
+  return context;
+}
