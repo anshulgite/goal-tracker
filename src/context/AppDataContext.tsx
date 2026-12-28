@@ -16,6 +16,12 @@ import React, {
   useState,
 } from 'react';
 
+import {
+  exportDataToExcel,
+  importDataFromExcel,
+  type ExcelExportResult,
+  type ExcelImportSummary,
+} from '@/services/excelService';
 import { createDataRepository } from '@/services/storage';
 import type {
   AppDataSnapshot,
@@ -75,10 +81,14 @@ export interface NewTaskInput {
   planId?: string | null;
 }
 
+export type ImportStrategy = 'replace' | 'merge';
+
 export interface AppDataContextValue {
   dataMode: DataMode;
   switchDataMode: (mode: DataMode) => Promise<void>;
   resetDemoData: () => Promise<void>;
+  exportCurrentData: () => Promise<ExcelExportResult>;
+  importIntoCurrentMode: (strategy: ImportStrategy) => Promise<ExcelImportSummary | null>;
   goals: Goal[];
   goalLogs: GoalLog[];
   plans: Plan[];
@@ -173,6 +183,113 @@ export function AppDataProvider({ children }: AppDataProviderProps) {
       applySnapshot(freshDemo);
     }
   }, [applySnapshot]);
+
+  const exportCurrentData = useCallback(async (): Promise<ExcelExportResult> => {
+    const snapshot: AppDataSnapshot = {
+      goals,
+      goalLogs,
+      plans,
+      tasks,
+      meetings,
+      habits,
+      moods,
+    };
+    return exportDataToExcel(snapshot, activeModeRef.current);
+  }, [goals, goalLogs, plans, tasks, meetings, habits, moods]);
+
+  const importIntoCurrentMode = useCallback(
+    async (strategy: ImportStrategy): Promise<ExcelImportSummary | null> => {
+      const importResult = await importDataFromExcel();
+      if (importResult.canceled) return null;
+
+      const mode = activeModeRef.current;
+      const incoming = importResult.snapshot;
+
+      let nextHabits: Habit[];
+      let nextGoals: Goal[];
+      let nextGoalLogs: GoalLog[];
+      let nextMoods: MoodEntry[];
+      let nextTasks: Task[];
+
+      if (strategy === 'replace') {
+        nextHabits = normalizeHabits(incoming.habits);
+        nextGoals = normalizeGoals(incoming.goals);
+        nextGoalLogs = incoming.goalLogs;
+        nextMoods = incoming.moods;
+        nextTasks = incoming.tasks;
+      } else {
+        // Merge by ID (Moods by date; habit completion maps & goal activity logs unioned)
+        const habitMap = new Map<string, Habit>();
+        for (const h of habits) habitMap.set(h.id, h);
+        for (const h of incoming.habits) {
+          const existing = habitMap.get(h.id);
+          habitMap.set(
+            h.id,
+            existing
+              ? {
+                  ...existing,
+                  ...h,
+                  completedDates: { ...existing.completedDates, ...h.completedDates },
+                }
+              : h
+          );
+        }
+        nextHabits = normalizeHabits([...habitMap.values()]);
+
+        const goalMap = new Map<string, Goal>();
+        for (const g of goals) goalMap.set(g.id, g);
+        for (const g of incoming.goals) {
+          const existing = goalMap.get(g.id);
+          if (existing) {
+            const mergedLogs: Record<string, HeatmapLevel> = { ...existing.activityLogs };
+            for (const [dateKey, lvl] of Object.entries(g.activityLogs ?? {})) {
+              mergedLogs[dateKey] = Math.max(mergedLogs[dateKey] ?? 0, lvl) as HeatmapLevel;
+            }
+            goalMap.set(g.id, { ...existing, ...g, activityLogs: mergedLogs });
+          } else {
+            goalMap.set(g.id, g);
+          }
+        }
+        nextGoals = normalizeGoals([...goalMap.values()]);
+
+        const goalLogMap = new Map<string, GoalLog>();
+        for (const l of goalLogs) goalLogMap.set(l.id, l);
+        for (const l of incoming.goalLogs) goalLogMap.set(l.id, l);
+        nextGoalLogs = [...goalLogMap.values()].sort((a, b) => (a.date < b.date ? 1 : -1));
+
+        const moodMap = new Map<string, MoodEntry>();
+        for (const m of moods) moodMap.set(m.date.slice(0, 10), m);
+        for (const m of incoming.moods) moodMap.set(m.date.slice(0, 10), m);
+        nextMoods = [...moodMap.values()].sort((a, b) => (a.date < b.date ? -1 : 1));
+
+        const taskMap = new Map<string, Task>();
+        for (const t of tasks) taskMap.set(t.id, t);
+        for (const t of incoming.tasks) taskMap.set(t.id, t);
+        nextTasks = [...taskMap.values()];
+      }
+
+      await Promise.all([
+        repository.saveHabits(mode, nextHabits),
+        repository.saveGoals(mode, nextGoals),
+        repository.saveGoalLogs(mode, nextGoalLogs),
+        repository.saveMoods(mode, nextMoods),
+        repository.saveTasks(mode, nextTasks),
+      ]);
+
+      applySnapshot({
+        habits: nextHabits,
+        goals: nextGoals,
+        goalLogs: nextGoalLogs,
+        moods: nextMoods,
+        tasks: nextTasks,
+        plans: [],
+        meetings: [],
+      });
+
+      return importResult.summary;
+    },
+    [habits, goals, goalLogs, moods, tasks, applySnapshot]
+  );
 
   // --- Habits CRUD ---
   const addHabit = useCallback((input: NewHabitInput) => {
@@ -523,6 +640,8 @@ export function AppDataProvider({ children }: AppDataProviderProps) {
       dataMode,
       switchDataMode,
       resetDemoData,
+      exportCurrentData,
+      importIntoCurrentMode,
       goals,
       goalLogs,
       plans,
@@ -554,6 +673,8 @@ export function AppDataProvider({ children }: AppDataProviderProps) {
       dataMode,
       switchDataMode,
       resetDemoData,
+      exportCurrentData,
+      importIntoCurrentMode,
       goals,
       goalLogs,
       plans,
