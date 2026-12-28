@@ -4,7 +4,7 @@
  */
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { useColorScheme } from 'react-native';
+import { Platform, useColorScheme } from 'react-native';
 
 import { Colors, type ColorSchemeName, type ThemeColors } from '@/constants/theme';
 import { createDataRepository } from '@/services/storage';
@@ -28,8 +28,12 @@ export interface AppThemeProviderProps {
 export function AppThemeProvider({ children }: AppThemeProviderProps) {
   const systemScheme = useColorScheme();
   const [overrideScheme, setOverrideScheme] = useState<ColorSchemeName | null>(null);
+  // On web SSR, wait until client mount before reading browser color-scheme so
+  // server HTML and the first client hydration pass always match.
+  const [hasMounted, setHasMounted] = useState<boolean>(Platform.OS !== 'web');
 
   useEffect(() => {
+    setHasMounted(true);
     let active = true;
     void themeRepository.loadThemePreference().then((saved) => {
       if (active && saved) {
@@ -41,8 +45,10 @@ export function AppThemeProvider({ children }: AppThemeProviderProps) {
     };
   }, []);
 
-  const scheme: ColorSchemeName =
-    overrideScheme ?? (systemScheme === 'dark' ? 'dark' : 'light');
+  const resolvedSystemScheme: ColorSchemeName =
+    hasMounted && systemScheme === 'dark' ? 'dark' : 'light';
+
+  const scheme: ColorSchemeName = overrideScheme ?? resolvedSystemScheme;
 
   const isDark = scheme === 'dark';
 
