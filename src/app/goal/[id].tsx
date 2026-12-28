@@ -7,7 +7,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { LogProgressSheet } from '@/components';
@@ -28,7 +28,7 @@ import {
 export default function GoalDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { colors, isDark, toggleTheme } = useAppTheme();
-  const { goals, goalLogs, addGoalLog, toggleGoalStep } = useAppData();
+  const { goals, goalLogs, addGoalLog, deleteGoal, toggleGoalStep } = useAppData();
   const [logSheetOpen, setLogSheetOpen] = useState<boolean>(false);
 
   const onAccentText = isDark ? colors.background : colors.card;
@@ -78,6 +78,29 @@ export default function GoalDetailScreen() {
   const ctaLabel = getGoalLogCtaLabel(goal);
   const hasWhyOrReward = Boolean(goal.why || goal.reward);
 
+  const handleDeleteGoal = () => {
+    const confirmDelete = () => {
+      deleteGoal(goal.id);
+      router.back();
+    };
+
+    if (Platform.OS === 'web') {
+      if (typeof window !== 'undefined' && window.confirm(`Delete "${goal.title}"?`)) {
+        confirmDelete();
+      }
+      return;
+    }
+
+    Alert.alert(
+      'Delete goal?',
+      `Remove "${goal.title}" and its logs from this profile?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Delete', style: 'destructive', onPress: confirmDelete },
+      ]
+    );
+  };
+
   return (
     <SafeAreaView
       edges={['top', 'bottom']}
@@ -97,22 +120,37 @@ export default function GoalDetailScreen() {
             <Text style={[styles.backText, { color: colors.muted }]}>Back</Text>
           </Pressable>
 
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-            hitSlop={8}
-            onPress={toggleTheme}
-            style={({ pressed }) => [
-              styles.themeButton,
-              { backgroundColor: colors.card, borderColor: colors.border },
-              pressed && styles.pressed,
-            ]}>
-            <Ionicons
-              name={isDark ? 'sunny-outline' : 'moon-outline'}
-              size={20}
-              color={colors.text}
-            />
-          </Pressable>
+          <View style={styles.headerActions}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Delete goal"
+              hitSlop={8}
+              onPress={handleDeleteGoal}
+              style={({ pressed }) => [
+                styles.themeButton,
+                { backgroundColor: colors.card, borderColor: colors.border },
+                pressed && styles.pressed,
+              ]}>
+              <Ionicons name="trash-outline" size={18} color={colors.muted} />
+            </Pressable>
+
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+              hitSlop={8}
+              onPress={toggleTheme}
+              style={({ pressed }) => [
+                styles.themeButton,
+                { backgroundColor: colors.card, borderColor: colors.border },
+                pressed && styles.pressed,
+              ]}>
+              <Ionicons
+                name={isDark ? 'sunny-outline' : 'moon-outline'}
+                size={20}
+                color={colors.text}
+              />
+            </Pressable>
+          </View>
         </View>
 
         <View style={styles.titleBlock}>
@@ -376,6 +414,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+  },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
   },
   backButton: {
     flexDirection: 'row',

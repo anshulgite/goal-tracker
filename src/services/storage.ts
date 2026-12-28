@@ -1,31 +1,48 @@
 /**
- * Storage abstraction layer (Repository interface + AsyncStorage adapter).
- * Backend analogy: Spring Data Repository interface with local persistence impl.
- *
- * UI components must never import AsyncStorage directly — all reads/writes go
- * through this module (called from Context / Services).
+ * Storage abstraction layer with isolated Real vs Demo namespaces.
+ * Backend analogy: Spring Boot profiles (`real` vs `demo`) behind a single
+ * Repository interface — UI components never touch AsyncStorage directly.
  */
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import type { AppDataSnapshot, Goal, GoalLog, Habit, MoodEntry } from '@/types';
+import { createDemoSeedSnapshot, createEmptySnapshot } from '@/services/seedData';
+import type {
+  AppDataSnapshot,
+  DataMode,
+  Goal,
+  GoalLog,
+  Habit,
+  MoodEntry,
+  Task,
+} from '@/types';
 
-const STORAGE_KEYS = {
-  themeMode: '@goal_tracker/theme_mode',
-  habits: '@goal_tracker/habits_v2',
-  goals: '@goal_tracker/goals_v2',
-  goalLogs: '@goal_tracker/goal_logs_v1',
-  moods: '@goal_tracker/moods_v2',
-} as const;
+const MODE_KEY = '@goal_tracker_mode';
+const THEME_KEY = '@goal_tracker/theme_mode';
+
+function buildKeys(mode: DataMode) {
+  const prefix = mode === 'demo' ? '@goal_tracker_demo' : '@goal_tracker_real';
+  return {
+    habits: `${prefix}_habits_v1`,
+    goals: `${prefix}_goals_v1`,
+    goalLogs: `${prefix}_goal_logs_v1`,
+    tasks: `${prefix}_tasks_v1`,
+    moods: `${prefix}_moods_v1`,
+  } as const;
+}
 
 export type ThemePreference = 'light' | 'dark';
 
 export interface DataRepository {
-  loadAll(): Promise<Partial<AppDataSnapshot>>;
-  saveHabits(habits: Habit[]): Promise<void>;
-  saveGoals(goals: Goal[]): Promise<void>;
-  saveGoalLogs(logs: GoalLog[]): Promise<void>;
-  saveMoods(moods: MoodEntry[]): Promise<void>;
+  loadDataMode(): Promise<DataMode>;
+  saveDataMode(mode: DataMode): Promise<void>;
+  loadSnapshot(mode: DataMode): Promise<AppDataSnapshot>;
+  saveHabits(mode: DataMode, habits: Habit[]): Promise<void>;
+  saveGoals(mode: DataMode, goals: Goal[]): Promise<void>;
+  saveGoalLogs(mode: DataMode, logs: GoalLog[]): Promise<void>;
+  saveTasks(mode: DataMode, tasks: Task[]): Promise<void>;
+  saveMoods(mode: DataMode, moods: MoodEntry[]): Promise<void>;
+  resetDemoData(): Promise<AppDataSnapshot>;
   loadThemePreference(): Promise<ThemePreference | null>;
   saveThemePreference(mode: ThemePreference): Promise<void>;
 }
@@ -34,69 +51,129 @@ function isClientRuntime(): boolean {
   return typeof window !== 'undefined' || typeof navigator !== 'undefined';
 }
 
+function parseArray<T>(raw: string | null): T[] | null {
+  if (!raw) return null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as T[]) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function writeJson(key: string, value: unknown): Promise<void> {
+  if (!isClientRuntime()) return;
+  try {
+    await AsyncStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Ignore storage write errors gracefully in v1
+  }
+}
+
 export function createDataRepository(): DataRepository {
+  async function persistFullSnapshot(mode: DataMode, snapshot: AppDataSnapshot): Promise<void> {
+    const keys = buildKeys(mode);
+    await Promise.all([
+      writeJson(keys.habits, snapshot.habits),
+      writeJson(keys.goals, snapshot.goals),
+      writeJson(keys.goalLogs, snapshot.goalLogs),
+      writeJson(keys.tasks, snapshot.tasks),
+      writeJson(keys.moods, snapshot.moods),
+    ]);
+  }
+
   return {
-    async loadAll(): Promise<Partial<AppDataSnapshot>> {
-      if (!isClientRuntime()) return {};
+    async loadDataMode(): Promise<DataMode> {
+      if (!isClientRuntime()) return 'real';
       try {
-        const [rawHabits, rawGoals, rawGoalLogs, rawMoods] = await Promise.all([
-          AsyncStorage.getItem(STORAGE_KEYS.habits),
-          AsyncStorage.getItem(STORAGE_KEYS.goals),
-          AsyncStorage.getItem(STORAGE_KEYS.goalLogs),
-          AsyncStorage.getItem(STORAGE_KEYS.moods),
+        const value = await AsyncStorage.getItem(MODE_KEY);
+        return value === 'demo' ? 'demo' : 'real';
+      } catch {
+        return 'real';
+      }
+    },
+
+    async saveDataMode(mode: DataMode): Promise<void> {
+      if (!isClientRuntime()) return;
+      try {
+        await AsyncStorage.setItem(MODE_KEY, mode);
+      } catch {
+        // Ignore storage write errors gracefully
+      }
+    },
+
+    async loadSnapshot(mode: DataMode): Promise<AppDataSnapshot> {
+      if (!isClientRuntime()) {
+        return mode === 'demo' ? createDemoSeedSnapshot() : createEmptySnapshot();
+      }
+
+      const keys = buildKeys(mode);
+      try {
+        const [rawHabits, rawGoals, rawGoalLogs, rawTasks, rawMoods] = await Promise.all([
+          AsyncStorage.getItem(keys.habits),
+          AsyncStorage.getItem(keys.goals),
+          AsyncStorage.getItem(keys.goalLogs),
+          AsyncStorage.getItem(keys.tasks),
+          AsyncStorage.getItem(keys.moods),
         ]);
 
-        const habits = rawHabits ? (JSON.parse(rawHabits) as Habit[]) : undefined;
-        const goals = rawGoals ? (JSON.parse(rawGoals) as Goal[]) : undefined;
-        const goalLogs = rawGoalLogs ? (JSON.parse(rawGoalLogs) as GoalLog[]) : undefined;
-        const moods = rawMoods ? (JSON.parse(rawMoods) as MoodEntry[]) : undefined;
+        const isUninitialized =
+          rawHabits === null &&
+          rawGoals === null &&
+          rawGoalLogs === null &&
+          rawTasks === null &&
+          rawMoods === null;
 
-        return { habits, goals, goalLogs, moods };
+        if (mode === 'demo' && isUninitialized) {
+          const seeded = createDemoSeedSnapshot();
+          await persistFullSnapshot('demo', seeded);
+          return seeded;
+        }
+
+        return {
+          habits: parseArray<Habit>(rawHabits) ?? [],
+          goals: parseArray<Goal>(rawGoals) ?? [],
+          goalLogs: parseArray<GoalLog>(rawGoalLogs) ?? [],
+          tasks: parseArray<Task>(rawTasks) ?? [],
+          moods: parseArray<MoodEntry>(rawMoods) ?? [],
+          plans: [],
+          meetings: [],
+        };
       } catch {
-        return {};
+        return mode === 'demo' ? createDemoSeedSnapshot() : createEmptySnapshot();
       }
     },
 
-    async saveHabits(habits: Habit[]): Promise<void> {
-      if (!isClientRuntime()) return;
-      try {
-        await AsyncStorage.setItem(STORAGE_KEYS.habits, JSON.stringify(habits));
-      } catch {
-        // Ignore storage write errors gracefully in v1
-      }
+    async saveHabits(mode: DataMode, habits: Habit[]): Promise<void> {
+      await writeJson(buildKeys(mode).habits, habits);
     },
 
-    async saveGoals(goals: Goal[]): Promise<void> {
-      if (!isClientRuntime()) return;
-      try {
-        await AsyncStorage.setItem(STORAGE_KEYS.goals, JSON.stringify(goals));
-      } catch {
-        // Ignore storage write errors gracefully in v1
-      }
+    async saveGoals(mode: DataMode, goals: Goal[]): Promise<void> {
+      await writeJson(buildKeys(mode).goals, goals);
     },
 
-    async saveGoalLogs(logs: GoalLog[]): Promise<void> {
-      if (!isClientRuntime()) return;
-      try {
-        await AsyncStorage.setItem(STORAGE_KEYS.goalLogs, JSON.stringify(logs));
-      } catch {
-        // Ignore storage write errors gracefully in v1
-      }
+    async saveGoalLogs(mode: DataMode, logs: GoalLog[]): Promise<void> {
+      await writeJson(buildKeys(mode).goalLogs, logs);
     },
 
-    async saveMoods(moods: MoodEntry[]): Promise<void> {
-      if (!isClientRuntime()) return;
-      try {
-        await AsyncStorage.setItem(STORAGE_KEYS.moods, JSON.stringify(moods));
-      } catch {
-        // Ignore storage write errors gracefully in v1
-      }
+    async saveTasks(mode: DataMode, tasks: Task[]): Promise<void> {
+      await writeJson(buildKeys(mode).tasks, tasks);
+    },
+
+    async saveMoods(mode: DataMode, moods: MoodEntry[]): Promise<void> {
+      await writeJson(buildKeys(mode).moods, moods);
+    },
+
+    async resetDemoData(): Promise<AppDataSnapshot> {
+      const seeded = createDemoSeedSnapshot();
+      await persistFullSnapshot('demo', seeded);
+      return seeded;
     },
 
     async loadThemePreference(): Promise<ThemePreference | null> {
       if (!isClientRuntime()) return null;
       try {
-        const value = await AsyncStorage.getItem(STORAGE_KEYS.themeMode);
+        const value = await AsyncStorage.getItem(THEME_KEY);
         if (value === 'light' || value === 'dark') return value;
         return null;
       } catch {
@@ -107,7 +184,7 @@ export function createDataRepository(): DataRepository {
     async saveThemePreference(mode: ThemePreference): Promise<void> {
       if (!isClientRuntime()) return;
       try {
-        await AsyncStorage.setItem(STORAGE_KEYS.themeMode, mode);
+        await AsyncStorage.setItem(THEME_KEY, mode);
       } catch {
         // Ignore storage write errors gracefully
       }

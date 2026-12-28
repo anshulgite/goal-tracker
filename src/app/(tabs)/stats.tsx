@@ -11,6 +11,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
   ActivityHeatmapCard,
+  DataModeButton,
+  DemoModeBadge,
+  EmptyStateCard,
   ProgressToTargetCard,
   SegmentedToggle,
   StatsSummaryCard,
@@ -81,24 +84,30 @@ export default function StatsScreen() {
         showsVerticalScrollIndicator={false}>
         {/* Header */}
         <View style={styles.headerRow}>
-          <Text style={[styles.title, { color: colors.text }]}>Statistics</Text>
+          <View style={styles.titleRow}>
+            <Text style={[styles.title, { color: colors.text }]}>Statistics</Text>
+            <DemoModeBadge />
+          </View>
 
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-            hitSlop={8}
-            onPress={toggleTheme}
-            style={({ pressed }) => [
-              styles.themeButton,
-              { backgroundColor: colors.card, borderColor: colors.border },
-              pressed && styles.pressed,
-            ]}>
-            <Ionicons
-              name={isDark ? 'sunny-outline' : 'moon-outline'}
-              size={20}
-              color={colors.text}
-            />
-          </Pressable>
+          <View style={styles.headerActions}>
+            <DataModeButton />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+              hitSlop={8}
+              onPress={toggleTheme}
+              style={({ pressed }) => [
+                styles.themeButton,
+                { backgroundColor: colors.card, borderColor: colors.border },
+                pressed && styles.pressed,
+              ]}>
+              <Ionicons
+                name={isDark ? 'sunny-outline' : 'moon-outline'}
+                size={20}
+                color={colors.text}
+              />
+            </Pressable>
+          </View>
         </View>
 
         {/* Habits | Goals Toggle */}
@@ -119,23 +128,32 @@ export default function StatsScreen() {
         {/* 3-Column KPI Card */}
         <StatsSummaryCard metrics={metrics} />
 
-        {/* 5-Level Activity Heatmap */}
-        <ActivityHeatmapCard
-          rows={heatmapRows}
-          columns={columns}
-          levels={activeTab === 'habits' ? colors.habitLevels : colors.goalLevels}
-          scrollable={range !== 'week'}
-        />
-
-        {/* Progress to Target (Goals tab only) */}
-        {activeTab === 'goals' ? (
-          <ProgressToTargetCard
-            goals={goals}
-            onPressGoal={(goalId) =>
-              router.push({ pathname: '/goal/[id]', params: { id: goalId } })
-            }
+        {/* Empty State or Activity Heatmap + Target Progress */}
+        {(activeTab === 'habits' ? habits.length === 0 : goals.length === 0) ? (
+          <EmptyStateCard
+            icon="stats-chart-outline"
+            accentColor={activeTab === 'habits' ? colors.habit : colors.goal}
+            message="Complete habits or log goal progress to see your stats here."
           />
-        ) : null}
+        ) : (
+          <>
+            <ActivityHeatmapCard
+              rows={heatmapRows}
+              columns={columns}
+              levels={activeTab === 'habits' ? colors.habitLevels : colors.goalLevels}
+              scrollable={range !== 'week'}
+            />
+
+            {activeTab === 'goals' ? (
+              <ProgressToTargetCard
+                goals={goals}
+                onPressGoal={(goalId) =>
+                  router.push({ pathname: '/goal/[id]', params: { id: goalId } })
+                }
+              />
+            ) : null}
+          </>
+        )}
       </ScrollView>
     </SafeAreaView>
   );
@@ -155,6 +173,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: Spacing.two,
+  },
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+    flex: 1,
+  },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: Spacing.two,
   },
   title: {

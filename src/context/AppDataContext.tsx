@@ -1,15 +1,26 @@
 /**
- * Global application state and data access provider.
- * Backend analogy: Dependency Injection container + reactive in-memory cache
- * backed by the DataRepository layer.
+ * Global application state and data access provider with Dual Data Mode:
+ * - 'real' (default): completely clean personal namespace
+ * - 'demo': isolated pre-seeded preview namespace (resettable anytime)
+ *
+ * Backend analogy: Spring Boot profiles (`real` vs `demo`) behind DataRepository.
  */
 
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 
 import { createDataRepository } from '@/services/storage';
 import type {
+  AppDataSnapshot,
+  DataMode,
   Goal,
-  GoalHealthStatus,
   GoalLog,
   Habit,
   HeatmapLevel,
@@ -21,295 +32,16 @@ import type {
   Plan,
   ProgressSummary,
   Task,
+  TaskPriority,
 } from '@/types';
-import { formatDisplayDate, getTodayIsoDate, toIsoDate } from '@/utils/dateUtils';
-import { calculateProgressSummary, getExpectedProgressPercent, getGoalCardPercent } from '@/utils/progressUtils';
+import { formatDisplayDate, getTodayIsoDate } from '@/utils/dateUtils';
+import {
+  calculateHabitStreak,
+  calculateProgressSummary,
+  deriveGoalHealthStatus,
+} from '@/utils/progressUtils';
 
 const repository = createDataRepository();
-
-const INITIAL_TIMESTAMP = '2026-12-27T08:00:00.000Z';
-
-function buildMonthCompletionMap(
-  year: number,
-  monthIndex: number,
-  doneDays: readonly number[]
-): Record<string, boolean> {
-  const map: Record<string, boolean> = {};
-  for (const day of doneDays) {
-    map[toIsoDate(year, monthIndex, day)] = true;
-  }
-  return map;
-}
-
-const SEED_YEAR = 2026;
-const SEED_MONTH_INDEX = 11; // December (0-indexed)
-
-const SEED_HABITS: Habit[] = [
-  {
-    id: 'habit-wake',
-    title: 'Wake by 6',
-    shortTitle: 'Wake by 6',
-    subtitle: 'Morning routine',
-    showOnToday: false,
-    completedDates: buildMonthCompletionMap(
-      SEED_YEAR,
-      SEED_MONTH_INDEX,
-      [1, 2, 3, 5, 6, 8, 9, 10, 12, 14, 15, 16, 17, 19, 20, 23, 24, 25, 26]
-    ),
-    streakDays: 4,
-    createdAt: INITIAL_TIMESTAMP,
-    updatedAt: INITIAL_TIMESTAMP,
-  },
-  {
-    id: 'habit-exercise',
-    title: 'Exercise',
-    shortTitle: 'Exercise',
-    subtitle: '30 minutes',
-    showOnToday: true,
-    completedDates: buildMonthCompletionMap(
-      SEED_YEAR,
-      SEED_MONTH_INDEX,
-      [1, 2, 4, 5, 6, 8, 9, 11, 12, 13, 15, 16, 17, 18, 20, 21, 22, 24, 25, 27]
-    ),
-    streakDays: 5,
-    createdAt: INITIAL_TIMESTAMP,
-    updatedAt: INITIAL_TIMESTAMP,
-  },
-  {
-    id: 'habit-study',
-    title: 'Study',
-    shortTitle: 'Study',
-    subtitle: '1 hour',
-    showOnToday: true,
-    completedDates: buildMonthCompletionMap(
-      SEED_YEAR,
-      SEED_MONTH_INDEX,
-      [1, 3, 4, 5, 7, 8, 9, 10, 12, 14, 15, 16, 18, 19, 21, 22, 23, 25, 26]
-    ),
-    streakDays: 3,
-    createdAt: INITIAL_TIMESTAMP,
-    updatedAt: INITIAL_TIMESTAMP,
-  },
-  {
-    id: 'habit-no-junk',
-    title: 'No junk',
-    shortTitle: 'No junk',
-    subtitle: 'Clean eating',
-    showOnToday: false,
-    completedDates: buildMonthCompletionMap(
-      SEED_YEAR,
-      SEED_MONTH_INDEX,
-      [1, 2, 3, 4, 6, 7, 9, 10, 11, 13, 14, 15, 16, 17, 19, 20, 21, 22, 24, 25, 26, 27]
-    ),
-    streakDays: 4,
-    createdAt: INITIAL_TIMESTAMP,
-    updatedAt: INITIAL_TIMESTAMP,
-  },
-  {
-    id: 'habit-read',
-    title: 'Read',
-    shortTitle: 'Read',
-    subtitle: '20 minutes',
-    showOnToday: true,
-    completedDates: buildMonthCompletionMap(
-      SEED_YEAR,
-      SEED_MONTH_INDEX,
-      [1, 2, 3, 4, 5, 7, 8, 9, 11, 12, 14, 15, 16, 17, 19, 20, 21, 22, 23, 25, 26]
-    ),
-    streakDays: 8,
-    createdAt: INITIAL_TIMESTAMP,
-    updatedAt: INITIAL_TIMESTAMP,
-  },
-  {
-    id: 'habit-water',
-    title: 'Drink water',
-    shortTitle: 'Water',
-    subtitle: '2-3 litres',
-    showOnToday: true,
-    completedDates: buildMonthCompletionMap(
-      SEED_YEAR,
-      SEED_MONTH_INDEX,
-      [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 26, 27]
-    ),
-    streakDays: 12,
-    createdAt: INITIAL_TIMESTAMP,
-    updatedAt: INITIAL_TIMESTAMP,
-  },
-  {
-    id: 'habit-sleep',
-    title: 'Sleep by 11',
-    shortTitle: 'Sleep by 11',
-    subtitle: 'Rest & recovery',
-    showOnToday: false,
-    completedDates: buildMonthCompletionMap(
-      SEED_YEAR,
-      SEED_MONTH_INDEX,
-      [1, 2, 4, 5, 7, 8, 10, 11, 12, 13, 15, 16, 17, 18, 20, 21, 22, 23, 25, 26, 27]
-    ),
-    streakDays: 3,
-    createdAt: INITIAL_TIMESTAMP,
-    updatedAt: INITIAL_TIMESTAMP,
-  },
-];
-
-const SEED_GOALS: Goal[] = [
-  {
-    id: 'goal-books',
-    title: 'Read 12 books',
-    shortTitle: 'Read books',
-    type: 'count',
-    category: 'Learning',
-    startDate: '2026-04-01',
-    deadline: '2027-03-31',
-    targetDate: '2027-03-31',
-    dueLabel: '31 Mar',
-    status: 'active',
-    healthStatus: 'on_track',
-    currentValue: 9,
-    targetValue: 12,
-    unit: 'books',
-    unitLabel: 'books',
-    paceUnitLabel: 'book',
-    why: 'Build a consistent learning habit',
-    reward: 'Hardcover collector set',
-    activityLogs: {
-      '2026-12-03': 2,
-      '2026-12-07': 3,
-      '2026-12-11': 1,
-      '2026-12-14': 3,
-      '2026-12-18': 2,
-      '2026-12-22': 2,
-      '2026-12-25': 3,
-    },
-    createdAt: INITIAL_TIMESTAMP,
-    updatedAt: INITIAL_TIMESTAMP,
-  },
-  {
-    id: 'goal-run',
-    title: 'Run 100 km',
-    shortTitle: 'Run 100 km',
-    type: 'amount',
-    category: 'Health',
-    startDate: '2026-11-15',
-    deadline: '2027-02-15',
-    targetDate: '2027-02-15',
-    dueLabel: '15 Feb',
-    status: 'active',
-    healthStatus: 'at_risk',
-    currentValue: 42,
-    targetValue: 100,
-    unit: 'km',
-    unitLabel: 'km',
-    paceUnitLabel: 'km',
-    why: 'To feel fit again',
-    reward: 'New running shoes',
-    activityLogs: {
-      '2026-12-02': 2,
-      '2026-12-06': 3,
-      '2026-12-10': 2,
-      '2026-12-15': 3,
-      '2026-12-19': 4,
-      '2026-12-23': 3,
-      '2026-12-26': 4,
-    },
-    createdAt: INITIAL_TIMESTAMP,
-    updatedAt: INITIAL_TIMESTAMP,
-  },
-  {
-    id: 'goal-ship',
-    title: 'Ship side project',
-    shortTitle: 'Side project',
-    type: 'checklist',
-    category: 'Career',
-    startDate: '2026-12-01',
-    deadline: '2027-01-30',
-    targetDate: '2027-01-30',
-    dueLabel: '30 Jan',
-    status: 'active',
-    healthStatus: 'behind',
-    currentValue: 2,
-    targetValue: 5,
-    unit: 'steps',
-    unitLabel: 'steps',
-    paceUnitLabel: 'steps',
-    why: 'Launch my first mobile app end-to-end',
-    reward: 'Weekend getaway',
-    steps: [
-      { id: 'ship-1', title: 'Design screens', isCompleted: true },
-      { id: 'ship-2', title: 'Build Today screen', isCompleted: true },
-      { id: 'ship-3', title: 'Build Tracker & Stats', isCompleted: false },
-      { id: 'ship-4', title: 'Test on Android phone', isCompleted: false },
-      { id: 'ship-5', title: 'Publish APK with EAS Build', isCompleted: false },
-    ],
-    activityLogs: {
-      '2026-12-04': 2,
-      '2026-12-09': 3,
-      '2026-12-13': 1,
-      '2026-12-17': 2,
-      '2026-12-21': 2,
-      '2026-12-24': 3,
-    },
-    createdAt: INITIAL_TIMESTAMP,
-    updatedAt: INITIAL_TIMESTAMP,
-  },
-];
-
-const SEED_GOAL_LOGS: GoalLog[] = [
-  { id: 'log-run-1', goalId: 'goal-run', amount: 5, date: '2026-12-26' },
-  { id: 'log-run-2', goalId: 'goal-run', amount: 3, date: '2026-12-23' },
-  { id: 'log-run-3', goalId: 'goal-run', amount: 6, date: '2026-12-20' },
-  { id: 'log-books-1', goalId: 'goal-books', amount: 1, date: '2026-12-25' },
-  { id: 'log-books-2', goalId: 'goal-books', amount: 1, date: '2026-12-14' },
-];
-
-const SEED_DECEMBER_MOODS: readonly MoodOption[] = [
-  'sad',
-  'blank',
-  'blank',
-  'sad',
-  'happy',
-  'happy',
-  'blank',
-  'stressed',
-  'tired',
-  'sad',
-  'blank',
-  'blank',
-  'happy',
-  'happy',
-  'blank',
-  'sad',
-  'blank',
-  'happy',
-  'blank',
-  'blank',
-  'blank',
-  'sad',
-  'blank',
-  'happy',
-  'sad',
-  'blank',
-  'happy',
-];
-
-const SEED_MOODS: MoodEntry[] = SEED_DECEMBER_MOODS.map((mood, index) => {
-  const date = toIsoDate(SEED_YEAR, SEED_MONTH_INDEX, index + 1);
-  return {
-    id: `mood-${date}`,
-    date,
-    mood,
-    updatedAt: INITIAL_TIMESTAMP,
-  };
-});
-
-function deriveGoalHealthStatus(goal: Goal): GoalHealthStatus {
-  const actual = getGoalCardPercent(goal);
-  if (actual >= 100) return 'on_track';
-  const expected = getExpectedProgressPercent(goal);
-  if (actual + 5 >= expected) return 'on_track';
-  if (actual + 20 >= expected) return 'at_risk';
-  return 'behind';
-}
 
 function logIntensityLevel(amount: number, targetValue?: number): HeatmapLevel {
   if (!targetValue || targetValue <= 0) return 2;
@@ -320,7 +52,33 @@ function logIntensityLevel(amount: number, targetValue?: number): HeatmapLevel {
   return 1;
 }
 
+function normalizeGoals(goals: readonly Goal[]): Goal[] {
+  return goals.map((goal) => ({
+    ...goal,
+    healthStatus: deriveGoalHealthStatus(goal),
+  }));
+}
+
+function normalizeHabits(habits: readonly Habit[]): Habit[] {
+  return habits.map((habit) => ({
+    ...habit,
+    streakDays: calculateHabitStreak(habit),
+  }));
+}
+
+export interface NewTaskInput {
+  title: string;
+  priority?: TaskPriority;
+  dueDate?: string;
+  notes?: string;
+  goalId?: string | null;
+  planId?: string | null;
+}
+
 export interface AppDataContextValue {
+  dataMode: DataMode;
+  switchDataMode: (mode: DataMode) => Promise<void>;
+  resetDemoData: () => Promise<void>;
   goals: Goal[];
   goalLogs: GoalLog[];
   plans: Plan[];
@@ -333,11 +91,17 @@ export interface AppDataContextValue {
   selectedGoalId: string | null;
   setSelectedGoalId: (goalId: string | null) => void;
   addHabit: (input: NewHabitInput) => void;
-  addGoal: (input: NewGoalInput) => void;
-  addGoalLog: (goalId: string, amount: number, dateIso: string) => void;
-  toggleGoalStep: (goalId: string, stepId: string) => void;
+  updateHabit: (habitId: string, patch: Partial<Pick<Habit, 'title' | 'subtitle' | 'repeatDays' | 'reminderTime' | 'showOnToday'>>) => void;
+  deleteHabit: (habitId: string) => void;
   toggleHabitToday: (habitId: string) => void;
   toggleHabitForDate: (habitId: string, isoDate: string) => void;
+  addGoal: (input: NewGoalInput) => void;
+  deleteGoal: (goalId: string) => void;
+  addGoalLog: (goalId: string, amount: number, dateIso: string) => void;
+  toggleGoalStep: (goalId: string, stepId: string) => void;
+  addTask: (input: NewTaskInput) => void;
+  toggleTask: (taskId: string) => void;
+  deleteTask: (taskId: string) => void;
   setTodayMood: (mood: MoodOption) => void;
   progressSummary: ProgressSummary;
   isLoading: boolean;
@@ -350,43 +114,72 @@ export interface AppDataProviderProps {
 }
 
 export function AppDataProvider({ children }: AppDataProviderProps) {
-  const [goals, setGoals] = useState<Goal[]>(SEED_GOALS);
-  const [goalLogs, setGoalLogs] = useState<GoalLog[]>(SEED_GOAL_LOGS);
-  const [plans] = useState<Plan[]>([]);
-  const [tasks] = useState<Task[]>([]);
-  const [meetings] = useState<Meeting[]>([]);
-  const [habits, setHabits] = useState<Habit[]>(SEED_HABITS);
-  const [moods, setMoods] = useState<MoodEntry[]>(SEED_MOODS);
+  const [dataMode, setDataMode] = useState<DataMode>('real');
+  const activeModeRef = useRef<DataMode>('real');
+
+  const [goals, setGoals] = useState<Goal[]>([]);
+  const [goalLogs, setGoalLogs] = useState<GoalLog[]>([]);
+  const [plans, setPlans] = useState<Plan[]>([]);
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [meetings, setMeetings] = useState<Meeting[]>([]);
+  const [habits, setHabits] = useState<Habit[]>([]);
+  const [moods, setMoods] = useState<MoodEntry[]>([]);
   const [selectedGoalId, setSelectedGoalId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
+  const applySnapshot = useCallback((snapshot: AppDataSnapshot) => {
+    setHabits(normalizeHabits(snapshot.habits));
+    setGoals(normalizeGoals(snapshot.goals));
+    setGoalLogs(snapshot.goalLogs);
+    setTasks(snapshot.tasks);
+    setPlans(snapshot.plans);
+    setMeetings(snapshot.meetings);
+    setMoods(snapshot.moods);
+    setSelectedGoalId(null);
+  }, []);
+
   useEffect(() => {
     let active = true;
-    void repository.loadAll().then((snapshot) => {
+    void (async () => {
+      const savedMode = await repository.loadDataMode();
+      const snapshot = await repository.loadSnapshot(savedMode);
       if (!active) return;
-      if (snapshot.habits && snapshot.habits.length > 0) {
-        setHabits(snapshot.habits);
-      }
-      if (snapshot.goals && snapshot.goals.length > 0) {
-        setGoals(snapshot.goals);
-      }
-      if (snapshot.goalLogs && snapshot.goalLogs.length > 0) {
-        setGoalLogs(snapshot.goalLogs);
-      }
-      if (snapshot.moods && snapshot.moods.length > 0) {
-        setMoods(snapshot.moods);
-      }
+      activeModeRef.current = savedMode;
+      setDataMode(savedMode);
+      applySnapshot(snapshot);
       setIsLoading(false);
-    });
+    })();
     return () => {
       active = false;
     };
-  }, []);
+  }, [applySnapshot]);
 
+  const switchDataMode = useCallback(
+    async (nextMode: DataMode) => {
+      setIsLoading(true);
+      await repository.saveDataMode(nextMode);
+      const snapshot = await repository.loadSnapshot(nextMode);
+      activeModeRef.current = nextMode;
+      setDataMode(nextMode);
+      applySnapshot(snapshot);
+      setIsLoading(false);
+    },
+    [applySnapshot]
+  );
+
+  const resetDemoData = useCallback(async () => {
+    const freshDemo = await repository.resetDemoData();
+    if (activeModeRef.current === 'demo') {
+      applySnapshot(freshDemo);
+    }
+  }, [applySnapshot]);
+
+  // --- Habits CRUD ---
   const addHabit = useCallback((input: NewHabitInput) => {
     const trimmedTitle = input.title.trim();
     if (!trimmedTitle) return;
 
+    const mode = activeModeRef.current;
     const timestamp = new Date().toISOString();
     const subtitle = input.reminderTime
       ? `Reminder ${input.reminderTime}`
@@ -411,15 +204,89 @@ export function AppDataProvider({ children }: AppDataProviderProps) {
 
     setHabits((prev) => {
       const updated = [...prev, newHabit];
-      void repository.saveHabits(updated);
+      void repository.saveHabits(mode, updated);
       return updated;
     });
   }, []);
 
+  const updateHabit = useCallback(
+    (
+      habitId: string,
+      patch: Partial<
+        Pick<Habit, 'title' | 'subtitle' | 'repeatDays' | 'reminderTime' | 'showOnToday'>
+      >
+    ) => {
+      const mode = activeModeRef.current;
+      setHabits((prev) => {
+        const updated = prev.map((habit) => {
+          if (habit.id !== habitId) return habit;
+          const nextTitle = patch.title ? patch.title.trim() : habit.title;
+          return {
+            ...habit,
+            ...patch,
+            title: nextTitle,
+            shortTitle: nextTitle.length > 12 ? `${nextTitle.slice(0, 11).trim()}…` : nextTitle,
+            updatedAt: new Date().toISOString(),
+          };
+        });
+        void repository.saveHabits(mode, updated);
+        return updated;
+      });
+    },
+    []
+  );
+
+  const deleteHabit = useCallback((habitId: string) => {
+    const mode = activeModeRef.current;
+    setHabits((prev) => {
+      const updated = prev.filter((habit) => habit.id !== habitId);
+      void repository.saveHabits(mode, updated);
+      return updated;
+    });
+  }, []);
+
+  const toggleHabitForDate = useCallback((habitId: string, isoDate: string) => {
+    const mode = activeModeRef.current;
+    const dateKey = isoDate.slice(0, 10);
+    setHabits((prev) => {
+      const updated = prev.map((habit) => {
+        if (habit.id !== habitId) return habit;
+        const nextCompleted = !habit.completedDates[dateKey];
+        const nextMap: Record<string, boolean> = {
+          ...habit.completedDates,
+          [dateKey]: nextCompleted,
+        };
+        if (!nextCompleted) {
+          delete nextMap[dateKey];
+        }
+        const nextHabit: Habit = {
+          ...habit,
+          completedDates: nextMap,
+          updatedAt: new Date().toISOString(),
+        };
+        return {
+          ...nextHabit,
+          streakDays: calculateHabitStreak(nextHabit),
+        };
+      });
+      void repository.saveHabits(mode, updated);
+      return updated;
+    });
+  }, []);
+
+  const toggleHabitToday = useCallback(
+    (habitId: string) => {
+      toggleHabitForDate(habitId, getTodayIsoDate());
+    },
+    [toggleHabitForDate]
+  );
+
+  // --- Goals CRUD ---
   const addGoal = useCallback((input: NewGoalInput) => {
     const trimmedTitle = input.title.trim();
     if (!trimmedTitle) return;
 
+    const mode = activeModeRef.current;
     const timestamp = new Date().toISOString();
     const isChecklist = input.type === 'checklist';
     const steps = isChecklist ? (input.steps ?? []) : undefined;
@@ -429,7 +296,7 @@ export function AppDataProvider({ children }: AppDataProviderProps) {
     const currentValue = isChecklist ? completedSteps : Math.max(0, input.currentValue ?? 0);
     const unit = isChecklist ? 'steps' : (input.unit ?? '').trim();
 
-    const newGoal: Goal = {
+    const baseGoal: Goal = {
       id: `goal-${Date.now()}`,
       title: trimmedTitle,
       shortTitle: trimmedTitle.length > 14 ? `${trimmedTitle.slice(0, 13).trim()}…` : trimmedTitle,
@@ -440,7 +307,6 @@ export function AppDataProvider({ children }: AppDataProviderProps) {
       targetDate: input.deadline,
       dueLabel: formatDisplayDate(input.deadline),
       status: 'active',
-      healthStatus: 'on_track',
       currentValue,
       targetValue,
       unit: unit || undefined,
@@ -455,15 +321,36 @@ export function AppDataProvider({ children }: AppDataProviderProps) {
       updatedAt: timestamp,
     };
 
+    const newGoal: Goal = {
+      ...baseGoal,
+      healthStatus: deriveGoalHealthStatus(baseGoal),
+    };
+
     setGoals((prev) => {
       const updated = [...prev, newGoal];
-      void repository.saveGoals(updated);
+      void repository.saveGoals(mode, updated);
       return updated;
     });
   }, []);
 
+  const deleteGoal = useCallback((goalId: string) => {
+    const mode = activeModeRef.current;
+    setGoals((prev) => {
+      const updated = prev.filter((goal) => goal.id !== goalId);
+      void repository.saveGoals(mode, updated);
+      return updated;
+    });
+    setGoalLogs((prev) => {
+      const updated = prev.filter((log) => log.goalId !== goalId);
+      void repository.saveGoalLogs(mode, updated);
+      return updated;
+    });
+    setSelectedGoalId((prev) => (prev === goalId ? null : prev));
+  }, []);
+
   const addGoalLog = useCallback((goalId: string, amount: number, dateIso: string) => {
     if (amount <= 0) return;
+    const mode = activeModeRef.current;
     const dateKey = dateIso.slice(0, 10);
     const newLog: GoalLog = {
       id: `log-${Date.now()}`,
@@ -474,7 +361,7 @@ export function AppDataProvider({ children }: AppDataProviderProps) {
 
     setGoalLogs((prev) => {
       const updated = [newLog, ...prev].sort((a, b) => (a.date < b.date ? 1 : -1));
-      void repository.saveGoalLogs(updated);
+      void repository.saveGoalLogs(mode, updated);
       return updated;
     });
 
@@ -500,12 +387,13 @@ export function AppDataProvider({ children }: AppDataProviderProps) {
           healthStatus: deriveGoalHealthStatus(nextGoal),
         };
       });
-      void repository.saveGoals(updated);
+      void repository.saveGoals(mode, updated);
       return updated;
     });
   }, []);
 
   const toggleGoalStep = useCallback((goalId: string, stepId: string) => {
+    const mode = activeModeRef.current;
     const todayKey = getTodayIsoDate();
     setGoals((prev) => {
       const updated = prev.map((goal) => {
@@ -530,43 +418,68 @@ export function AppDataProvider({ children }: AppDataProviderProps) {
           healthStatus: deriveGoalHealthStatus(nextGoal),
         };
       });
-      void repository.saveGoals(updated);
+      void repository.saveGoals(mode, updated);
       return updated;
     });
   }, []);
 
-  const toggleHabitForDate = useCallback((habitId: string, isoDate: string) => {
-    const dateKey = isoDate.slice(0, 10);
-    setHabits((prev) => {
-      const updated = prev.map((habit) => {
-        if (habit.id !== habitId) return habit;
-        const nextCompleted = !habit.completedDates[dateKey];
-        const nextMap: Record<string, boolean> = {
-          ...habit.completedDates,
-          [dateKey]: nextCompleted,
-        };
-        if (!nextCompleted) {
-          delete nextMap[dateKey];
-        }
+  // --- Tasks CRUD ---
+  const addTask = useCallback((input: NewTaskInput) => {
+    const trimmedTitle = input.title.trim();
+    if (!trimmedTitle) return;
+    const mode = activeModeRef.current;
+    const timestamp = new Date().toISOString();
+    const newTask: Task = {
+      id: `task-${Date.now()}`,
+      title: trimmedTitle,
+      notes: input.notes?.trim() || undefined,
+      priority: input.priority ?? 'medium',
+      status: 'todo',
+      dueDate: input.dueDate,
+      goalId: input.goalId ?? null,
+      planId: input.planId ?? null,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    };
+
+    setTasks((prev) => {
+      const updated = [newTask, ...prev];
+      void repository.saveTasks(mode, updated);
+      return updated;
+    });
+  }, []);
+
+  const toggleTask = useCallback((taskId: string) => {
+    const mode = activeModeRef.current;
+    const timestamp = new Date().toISOString();
+    setTasks((prev) => {
+      const updated = prev.map((task) => {
+        if (task.id !== taskId) return task;
+        const nextDone = task.status !== 'done';
         return {
-          ...habit,
-          completedDates: nextMap,
-          updatedAt: new Date().toISOString(),
+          ...task,
+          status: nextDone ? ('done' as const) : ('todo' as const),
+          completedAt: nextDone ? timestamp : undefined,
+          updatedAt: timestamp,
         };
       });
-      void repository.saveHabits(updated);
+      void repository.saveTasks(mode, updated);
       return updated;
     });
   }, []);
 
-  const toggleHabitToday = useCallback(
-    (habitId: string) => {
-      toggleHabitForDate(habitId, getTodayIsoDate());
-    },
-    [toggleHabitForDate]
-  );
+  const deleteTask = useCallback((taskId: string) => {
+    const mode = activeModeRef.current;
+    setTasks((prev) => {
+      const updated = prev.filter((task) => task.id !== taskId);
+      void repository.saveTasks(mode, updated);
+      return updated;
+    });
+  }, []);
 
+  // --- Mood ---
   const setTodayMood = useCallback((mood: MoodOption) => {
+    const mode = activeModeRef.current;
     const today = getTodayIsoDate();
     const timestamp = new Date().toISOString();
 
@@ -585,7 +498,7 @@ export function AppDataProvider({ children }: AppDataProviderProps) {
         ];
       }
 
-      void repository.saveMoods(updated);
+      void repository.saveMoods(mode, updated);
       return updated;
     });
   }, []);
@@ -607,6 +520,9 @@ export function AppDataProvider({ children }: AppDataProviderProps) {
 
   const value = useMemo<AppDataContextValue>(
     () => ({
+      dataMode,
+      switchDataMode,
+      resetDemoData,
       goals,
       goalLogs,
       plans,
@@ -619,16 +535,25 @@ export function AppDataProvider({ children }: AppDataProviderProps) {
       selectedGoalId,
       setSelectedGoalId,
       addHabit,
-      addGoal,
-      addGoalLog,
-      toggleGoalStep,
+      updateHabit,
+      deleteHabit,
       toggleHabitToday,
       toggleHabitForDate,
+      addGoal,
+      deleteGoal,
+      addGoalLog,
+      toggleGoalStep,
+      addTask,
+      toggleTask,
+      deleteTask,
       setTodayMood,
       progressSummary,
       isLoading,
     }),
     [
+      dataMode,
+      switchDataMode,
+      resetDemoData,
       goals,
       goalLogs,
       plans,
@@ -640,11 +565,17 @@ export function AppDataProvider({ children }: AppDataProviderProps) {
       todayMood,
       selectedGoalId,
       addHabit,
-      addGoal,
-      addGoalLog,
-      toggleGoalStep,
+      updateHabit,
+      deleteHabit,
       toggleHabitToday,
       toggleHabitForDate,
+      addGoal,
+      deleteGoal,
+      addGoalLog,
+      toggleGoalStep,
+      addTask,
+      toggleTask,
+      deleteTask,
       setTodayMood,
       progressSummary,
       isLoading,

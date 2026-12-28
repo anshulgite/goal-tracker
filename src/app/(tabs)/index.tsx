@@ -11,6 +11,9 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
+  DataModeButton,
+  DemoModeBadge,
+  EmptyStateCard,
   GoalProgressCard,
   HabitCard,
   MoodSelectorCard,
@@ -55,25 +58,31 @@ export default function TodayScreen() {
             <Text style={[styles.dateLabel, { color: colors.muted }]}>
               {headerDateLabel}
             </Text>
-            <Text style={[styles.title, { color: colors.text }]}>Today</Text>
+            <View style={styles.titleRow}>
+              <Text style={[styles.title, { color: colors.text }]}>Today</Text>
+              <DemoModeBadge />
+            </View>
           </View>
 
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-            hitSlop={8}
-            onPress={toggleTheme}
-            style={({ pressed }) => [
-              styles.themeButton,
-              { backgroundColor: colors.card, borderColor: colors.border },
-              pressed && styles.pressed,
-            ]}>
-            <Ionicons
-              name={isDark ? 'sunny-outline' : 'moon-outline'}
-              size={20}
-              color={colors.text}
-            />
-          </Pressable>
+          <View style={styles.headerActions}>
+            <DataModeButton />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+              hitSlop={8}
+              onPress={toggleTheme}
+              style={({ pressed }) => [
+                styles.themeButton,
+                { backgroundColor: colors.card, borderColor: colors.border },
+                pressed && styles.pressed,
+              ]}>
+              <Ionicons
+                name={isDark ? 'sunny-outline' : 'moon-outline'}
+                size={20}
+                color={colors.text}
+              />
+            </Pressable>
+          </View>
         </View>
 
         {/* Segmented Control */}
@@ -85,26 +94,40 @@ export default function TodayScreen() {
 
         {/* Active Segment Content */}
         {segment === 'habits' ? (
-          <View style={styles.section}>
-            <View style={styles.summaryRow}>
-              <Text style={[styles.summaryDone, { color: colors.text }]}>
-                {completedCount} of {todayHabits.length} done
-              </Text>
-              <Text style={[styles.summaryStreak, { color: colors.muted }]}>
-                {bestStreak} day streak
-              </Text>
-            </View>
+          todayHabits.length === 0 ? (
+            <EmptyStateCard
+              icon="leaf-outline"
+              accentColor={colors.habit}
+              message="No habits yet. Tap + to add your first habit."
+            />
+          ) : (
+            <View style={styles.section}>
+              <View style={styles.summaryRow}>
+                <Text style={[styles.summaryDone, { color: colors.text }]}>
+                  {completedCount} of {todayHabits.length} done
+                </Text>
+                <Text style={[styles.summaryStreak, { color: colors.muted }]}>
+                  {bestStreak} day streak
+                </Text>
+              </View>
 
-            <View style={styles.list}>
-              {todayHabits.map((habit) => (
-                <HabitCard
-                  key={habit.id}
-                  habit={habit}
-                  onToggleToday={toggleHabitToday}
-                />
-              ))}
+              <View style={styles.list}>
+                {todayHabits.map((habit) => (
+                  <HabitCard
+                    key={habit.id}
+                    habit={habit}
+                    onToggleToday={toggleHabitToday}
+                  />
+                ))}
+              </View>
             </View>
-          </View>
+          )
+        ) : goals.length === 0 ? (
+          <EmptyStateCard
+            icon="flag-outline"
+            accentColor={colors.goal}
+            message="No goals yet. Tap + to create your first goal."
+          />
         ) : (
           <View style={styles.list}>
             {goals.map((goal) => (
@@ -146,12 +169,22 @@ const styles = StyleSheet.create({
   headerText: {
     flex: 1,
   },
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+    marginTop: Spacing.half,
+  },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+  },
   dateLabel: {
     ...Typography.caption,
   },
   title: {
     ...Typography.title,
-    marginTop: Spacing.half,
   },
   themeButton: {
     width: 42,

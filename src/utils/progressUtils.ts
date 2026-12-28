@@ -371,9 +371,50 @@ export function countCompletedHabitsToday(
   return habits.filter((habit) => Boolean(habit.completedDates[todayIso])).length;
 }
 
-export function getBestHabitStreak(habits: Habit[]): number {
+export function calculateHabitStreak(
+  habit: Habit,
+  endDate: Date = new Date()
+): number {
+  const dates = habit.completedDates;
+  let streak = 0;
+
+  // Start from today if completed, otherwise allow streak to continue from yesterday.
+  const todayIso = toIsoDate(endDate.getFullYear(), endDate.getMonth(), endDate.getDate());
+  let offset = dates[todayIso] ? 0 : 1;
+
+  for (; offset < 366; offset += 1) {
+    const checkDate = new Date(
+      endDate.getFullYear(),
+      endDate.getMonth(),
+      endDate.getDate() - offset
+    );
+    const iso = toIsoDate(checkDate.getFullYear(), checkDate.getMonth(), checkDate.getDate());
+    if (!dates[iso]) break;
+    streak += 1;
+  }
+
+  return streak;
+}
+
+export function deriveGoalHealthStatus(
+  goal: Goal,
+  today: Date = new Date()
+): GoalHealthStatus {
+  const actual = getGoalCardPercent(goal);
+  if (actual >= 100) return 'on_track';
+  const expected = getExpectedProgressPercent(goal, today);
+  if (expected <= 0) return 'on_track';
+  if (actual + 5 >= expected) return 'on_track';
+  if (actual + 20 >= expected) return 'at_risk';
+  return 'behind';
+}
+
+export function getBestHabitStreak(
+  habits: readonly Habit[],
+  endDate: Date = new Date()
+): number {
   if (habits.length === 0) return 0;
-  return Math.max(...habits.map((habit) => habit.streakDays));
+  return Math.max(...habits.map((habit) => calculateHabitStreak(habit, endDate)));
 }
 
 function getDateWindow(range: StatsRange, endDate: Date = new Date()): string[] {
@@ -468,11 +509,9 @@ export function buildHabitHeatmapRows(
   range: StatsRange,
   endDate: Date = new Date()
 ): HeatmapRow[] {
-  const visibleHabits = habits.slice(0, 5);
-
   if (range === 'week') {
     const dates = getRecentIsoDates(7, endDate);
-    return visibleHabits.map((habit) => ({
+    return habits.map((habit) => ({
       id: habit.id,
       label: habit.shortTitle ?? habit.title,
       levels: dates.map((iso) => {
@@ -485,7 +524,7 @@ export function buildHabitHeatmapRows(
 
   if (range === 'month') {
     const dates = getRecentIsoDates(28, endDate);
-    return visibleHabits.map((habit) => ({
+    return habits.map((habit) => ({
       id: habit.id,
       label: habit.shortTitle ?? habit.title,
       levels: dates.map((iso) => {
@@ -498,7 +537,7 @@ export function buildHabitHeatmapRows(
 
   // Year view: 24 weekly buckets
   const dates = getRecentIsoDates(168, endDate);
-  return visibleHabits.map((habit) => {
+  return habits.map((habit) => {
     const levels: HeatmapLevel[] = [];
     for (let bucket = 0; bucket < 24; bucket += 1) {
       let count = 0;

@@ -3,6 +3,8 @@
  * Backend analogy: Java entity classes, enums, and response DTOs.
  */
 
+export type DataMode = 'real' | 'demo';
+
 export type GoalStatus = 'active' | 'completed' | 'paused' | 'archived';
 export type GoalHealthStatus = 'on_track' | 'at_risk' | 'behind';
 export type GoalType = 'count' | 'amount' | 'checklist';

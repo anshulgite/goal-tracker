@@ -1,11 +1,11 @@
 /**
  * Crisp Mood Trend Line Chart rendered with `react-native-svg`.
- * Displays Happy -> Tired along the Y axis and daily mood values across the month.
+ * Handles 0 entries (empty state), 1 entry (dot), and 2+ entries (polyline).
  */
 
 import { useMemo, useState } from 'react';
 import { type LayoutChangeEvent, StyleSheet, Text, View } from 'react-native';
-import Svg, { Line, Polyline } from 'react-native-svg';
+import Svg, { Circle, Line, Polyline } from 'react-native-svg';
 
 import { Radius, Spacing, Typography } from '@/constants/theme';
 import { useThemeColors } from '@/hooks/useThemeColors';
@@ -30,6 +30,12 @@ const MOOD_INDEX: Record<MoodOption, number> = {
 
 const CHART_HEIGHT = 136;
 const VERTICAL_PADDING = 10;
+
+interface ChartPoint {
+  x: number;
+  y: number;
+  day: number;
+}
 
 export interface MoodTrendChartProps {
   moods: readonly MoodEntry[];
@@ -62,29 +68,38 @@ export function MoodTrendChart({
     return MOOD_LEVELS.map((_, index) => VERTICAL_PADDING + index * step);
   }, []);
 
-  const polylinePoints = useMemo(() => {
-    if (chartWidth <= 0 || maxDay <= 0) return '';
-
+  const monthMoodEntries = useMemo(() => {
     const moodByDate = new Map<string, MoodOption>();
     for (const entry of moods) {
       moodByDate.set(entry.date.slice(0, 10), entry.mood);
     }
-
-    const points: string[] = [];
-    const usableWidth = Math.max(chartWidth - 4, 1);
-
+    const items: { day: number; mood: MoodOption }[] = [];
     for (let day = 1; day <= maxDay; day += 1) {
       const iso = toIsoDate(year, monthIndex, day);
       const mood = moodByDate.get(iso);
-      if (!mood) continue;
-
-      const x = maxDay === 1 ? usableWidth / 2 : 2 + ((day - 1) / (maxDay - 1)) * usableWidth;
-      const y = levelYPositions[MOOD_INDEX[mood]];
-      points.push(`${x.toFixed(1)},${y.toFixed(1)}`);
+      if (mood) items.push({ day, mood });
     }
+    return items;
+  }, [moods, year, monthIndex, maxDay]);
 
-    return points.join(' ');
-  }, [chartWidth, maxDay, moods, year, monthIndex, levelYPositions]);
+  const points = useMemo<ChartPoint[]>(() => {
+    if (chartWidth <= 0 || monthMoodEntries.length === 0) return [];
+    const usableWidth = Math.max(chartWidth - 12, 1);
+
+    return monthMoodEntries.map(({ day, mood }) => {
+      const x =
+        maxDay <= 1
+          ? usableWidth / 2 + 6
+          : 6 + ((day - 1) / (maxDay - 1)) * usableWidth;
+      const y = levelYPositions[MOOD_INDEX[mood]];
+      return { x, y, day };
+    });
+  }, [chartWidth, maxDay, monthMoodEntries, levelYPositions]);
+
+  const polylinePoints = useMemo(
+    () => points.map((pt) => `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(' '),
+    [points]
+  );
 
   return (
     <View
@@ -97,45 +112,65 @@ export function MoodTrendChart({
         <Text style={[styles.rangeLabel, { color: colors.muted }]}>{rangeLabel}</Text>
       </View>
 
-      <View style={styles.chartBody}>
-        <View style={styles.yAxis}>
-          {MOOD_LEVELS.map((level) => (
-            <Text key={level.value} style={[styles.yLabel, { color: colors.muted }]}>
-              {level.label}
-            </Text>
-          ))}
+      {monthMoodEntries.length === 0 ? (
+        <View style={styles.emptyBox}>
+          <Text style={[styles.emptyText, { color: colors.muted }]}>
+            Log your mood on Today to see your trend chart.
+          </Text>
         </View>
+      ) : (
+        <View style={styles.chartBody}>
+          <View style={styles.yAxis}>
+            {MOOD_LEVELS.map((level) => (
+              <Text key={level.value} style={[styles.yLabel, { color: colors.muted }]}>
+                {level.label}
+              </Text>
+            ))}
+          </View>
 
-        <View style={styles.svgContainer} onLayout={handleLayout}>
-          {chartWidth > 0 ? (
-            <Svg width={chartWidth} height={CHART_HEIGHT}>
-              {levelYPositions.map((y, index) => (
-                <Line
-                  key={`grid-${MOOD_LEVELS[index].value}`}
-                  x1={0}
-                  y1={y}
-                  x2={chartWidth}
-                  y2={y}
-                  stroke={colors.border}
-                  strokeWidth={1}
-                  strokeOpacity={0.75}
-                />
-              ))}
+          <View style={styles.svgContainer} onLayout={handleLayout}>
+            {chartWidth > 0 ? (
+              <Svg width={chartWidth} height={CHART_HEIGHT}>
+                {levelYPositions.map((y, index) => (
+                  <Line
+                    key={`grid-${MOOD_LEVELS[index].value}`}
+                    x1={0}
+                    y1={y}
+                    x2={chartWidth}
+                    y2={y}
+                    stroke={colors.border}
+                    strokeWidth={1}
+                    strokeOpacity={0.75}
+                  />
+                ))}
 
-              {polylinePoints ? (
-                <Polyline
-                  points={polylinePoints}
-                  fill="none"
-                  stroke={colors.mood}
-                  strokeWidth={2.5}
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              ) : null}
-            </Svg>
-          ) : null}
+                {points.length >= 2 ? (
+                  <Polyline
+                    points={polylinePoints}
+                    fill="none"
+                    stroke={colors.mood}
+                    strokeWidth={2.5}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                ) : null}
+
+                {points.length <= 5
+                  ? points.map((pt) => (
+                      <Circle
+                        key={`pt-${pt.day}`}
+                        cx={pt.x}
+                        cy={pt.y}
+                        r={4.5}
+                        fill={colors.mood}
+                      />
+                    ))
+                  : null}
+              </Svg>
+            ) : null}
+          </View>
         </View>
-      </View>
+      )}
     </View>
   );
 }
@@ -159,6 +194,16 @@ const styles = StyleSheet.create({
   },
   rangeLabel: {
     ...Typography.caption,
+  },
+  emptyBox: {
+    paddingVertical: Spacing.four,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  emptyText: {
+    ...Typography.label,
+    fontWeight: '500',
+    textAlign: 'center',
   },
   chartBody: {
     flexDirection: 'row',

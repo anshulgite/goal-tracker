@@ -9,6 +9,9 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
+  DataModeButton,
+  DemoModeBadge,
+  EmptyStateCard,
   HabitTrackerGrid,
   MoodTrendChart,
   WeekRangeSelector,
@@ -65,25 +68,31 @@ export default function TrackerScreen() {
             <Text style={[styles.monthLabel, { color: colors.muted }]}>
               {monthYearLabel}
             </Text>
-            <Text style={[styles.title, { color: colors.text }]}>Tracker</Text>
+            <View style={styles.titleRow}>
+              <Text style={[styles.title, { color: colors.text }]}>Tracker</Text>
+              <DemoModeBadge />
+            </View>
           </View>
 
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-            hitSlop={8}
-            onPress={toggleTheme}
-            style={({ pressed }) => [
-              styles.themeButton,
-              { backgroundColor: colors.card, borderColor: colors.border },
-              pressed && styles.pressed,
-            ]}>
-            <Ionicons
-              name={isDark ? 'sunny-outline' : 'moon-outline'}
-              size={20}
-              color={colors.text}
-            />
-          </Pressable>
+          <View style={styles.headerActions}>
+            <DataModeButton />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+              hitSlop={8}
+              onPress={toggleTheme}
+              style={({ pressed }) => [
+                styles.themeButton,
+                { backgroundColor: colors.card, borderColor: colors.border },
+                pressed && styles.pressed,
+              ]}>
+              <Ionicons
+                name={isDark ? 'sunny-outline' : 'moon-outline'}
+                size={20}
+                color={colors.text}
+              />
+            </Pressable>
+          </View>
         </View>
 
         {/* Week Range Segmented Control */}
@@ -94,13 +103,21 @@ export default function TrackerScreen() {
         />
 
         {/* Weekly Habit Matrix Card */}
-        <HabitTrackerGrid
-          habits={habits}
-          year={year}
-          monthIndex={monthIndex}
-          days={activeRange.days}
-          onToggleDate={toggleHabitForDate}
-        />
+        {habits.length === 0 ? (
+          <EmptyStateCard
+            icon="leaf-outline"
+            accentColor={colors.habit}
+            message="No habits yet. Tap + to add your first habit."
+          />
+        ) : (
+          <HabitTrackerGrid
+            habits={habits}
+            year={year}
+            monthIndex={monthIndex}
+            days={activeRange.days}
+            onToggleDate={toggleHabitForDate}
+          />
+        )}
 
         {/* Mood Trend Line Chart Card */}
         <MoodTrendChart
@@ -134,12 +151,22 @@ const styles = StyleSheet.create({
   headerText: {
     flex: 1,
   },
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+    marginTop: Spacing.half,
+  },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+  },
   monthLabel: {
     ...Typography.caption,
   },
   title: {
     ...Typography.title,
-    marginTop: Spacing.half,
   },
   themeButton: {
     width: 42,
