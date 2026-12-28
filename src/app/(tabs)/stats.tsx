@@ -7,7 +7,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
   ActivityHeatmapCard,
@@ -35,7 +35,8 @@ type StatsTab = 'habits' | 'goals';
 
 export default function StatsScreen() {
   const { colors, isDark, toggleTheme } = useAppTheme();
-  const { habits, goals } = useAppData();
+  const { habits, goals, goalLogs } = useAppData();
+  const insets = useSafeAreaInsets();
 
   const [activeTab, setActiveTab] = useState<StatsTab>('habits');
   const [range, setRange] = useState<StatsRange>('week');
@@ -71,16 +72,17 @@ export default function StatsScreen() {
     () =>
       activeTab === 'habits'
         ? buildHabitHeatmapRows(habits, range)
-        : buildGoalHeatmapRows(goals, range),
-    [activeTab, habits, goals, range]
+        : buildGoalHeatmapRows(goals, goalLogs, range),
+    [activeTab, habits, goals, goalLogs, range]
   );
 
   return (
-    <SafeAreaView
-      edges={['top']}
-      style={[styles.safeArea, { backgroundColor: colors.background }]}>
+    <View style={[styles.safeArea, { backgroundColor: colors.background }]}>
       <ScrollView
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[
+          styles.content,
+          { paddingTop: Math.max(insets.top, Spacing.two) + Spacing.two },
+        ]}
         showsVerticalScrollIndicator={false}>
         {/* Header */}
         <View style={styles.headerRow}>
@@ -141,7 +143,9 @@ export default function StatsScreen() {
               rows={heatmapRows}
               columns={columns}
               levels={activeTab === 'habits' ? colors.habitLevels : colors.goalLevels}
-              scrollable={range !== 'week'}
+              variant={range}
+              showCompletionBadges={activeTab === 'goals'}
+              resetKey={`${activeTab}-${range}`}
             />
 
             {activeTab === 'goals' ? (
@@ -155,7 +159,7 @@ export default function StatsScreen() {
           </>
         )}
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 }
 

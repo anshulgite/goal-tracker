@@ -7,13 +7,18 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { LogProgressSheet } from '@/components';
+import {
+  ActionSheetModal,
+  ConfirmDialogModal,
+  LogProgressSheet,
+} from '@/components';
 import { Radius, Spacing, Typography } from '@/constants/theme';
 import { useAppData } from '@/context/AppDataContext';
 import { useAppTheme } from '@/context/ThemeContext';
+import type { GoalLog } from '@/types';
 import { formatShortWeekdayDate } from '@/utils/dateUtils';
 import {
   getExpectedProgressPercent,
@@ -23,13 +28,25 @@ import {
   getGoalLogCtaLabel,
   getGoalMilestones,
   getGoalPaceCallout,
+  isGoalCompleted,
 } from '@/utils/progressUtils';
 
 export default function GoalDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { colors, isDark, toggleTheme } = useAppTheme();
-  const { goals, goalLogs, addGoalLog, deleteGoal, toggleGoalStep } = useAppData();
+  const {
+    goals,
+    goalLogs,
+    addGoalLog,
+    deleteGoalLog,
+    deleteGoal,
+    reopenGoal,
+    toggleGoalStep,
+  } = useAppData();
   const [logSheetOpen, setLogSheetOpen] = useState<boolean>(false);
+  const [menuOpen, setMenuOpen] = useState<boolean>(false);
+  const [confirmDeleteGoalOpen, setConfirmDeleteGoalOpen] = useState<boolean>(false);
+  const [deleteLogTarget, setDeleteLogTarget] = useState<GoalLog | null>(null);
 
   const onAccentText = isDark ? colors.background : colors.card;
 
@@ -68,37 +85,25 @@ export default function GoalDetailScreen() {
   const unit = (goal.unit ?? goal.unitLabel ?? '').trim();
   const currentValue = goal.currentValue ?? 0;
   const targetValue = goal.targetValue ?? 0;
+  const completed = isGoalCompleted(goal);
   const actualPercent = getGoalCardPercent(goal);
   const expectedPercent = getExpectedProgressPercent(goal);
-  const statusLabel = getGoalHealthLabel(goal.healthStatus);
+  const statusLabel = getGoalHealthLabel(goal.healthStatus, completed);
   const dueSubtitle = getGoalDueSubtitle(goal);
   const paceCallout = getGoalPaceCallout(goal);
   const milestones = getGoalMilestones(goal);
   const isChecklist = goal.type === 'checklist' && Boolean(goal.steps);
   const ctaLabel = getGoalLogCtaLabel(goal);
   const hasWhyOrReward = Boolean(goal.why || goal.reward);
+  const accentColor = completed ? colors.habit : colors.goal;
+  const trackColor = completed ? colors.habitLevels[0] : colors.goalLevels[0];
 
-  const handleDeleteGoal = () => {
-    const confirmDelete = () => {
-      deleteGoal(goal.id);
-      router.back();
-    };
+  const handleOpenGoalMenu = () => {
+    setMenuOpen(true);
+  };
 
-    if (Platform.OS === 'web') {
-      if (typeof window !== 'undefined' && window.confirm(`Delete "${goal.title}"?`)) {
-        confirmDelete();
-      }
-      return;
-    }
-
-    Alert.alert(
-      'Delete goal?',
-      `Remove "${goal.title}" and its logs from this profile?`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Delete', style: 'destructive', onPress: confirmDelete },
-      ]
-    );
+  const handleDeleteLog = (entry: GoalLog) => {
+    setDeleteLogTarget(entry);
   };
 
   return (
@@ -123,15 +128,15 @@ export default function GoalDetailScreen() {
           <View style={styles.headerActions}>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Delete goal"
+              accessibilityLabel="Goal options"
               hitSlop={8}
-              onPress={handleDeleteGoal}
+              onPress={handleOpenGoalMenu}
               style={({ pressed }) => [
                 styles.themeButton,
                 { backgroundColor: colors.card, borderColor: colors.border },
                 pressed && styles.pressed,
               ]}>
-              <Ionicons name="trash-outline" size={18} color={colors.muted} />
+              <Ionicons name="ellipsis-horizontal" size={18} color={colors.text} />
             </Pressable>
 
             <Pressable
@@ -173,21 +178,21 @@ export default function GoalDetailScreen() {
                 of {targetValue} {unit}
               </Text>
             </View>
-            <Text style={[styles.statusText, { color: colors.goal }]}>{statusLabel}</Text>
+            <Text style={[styles.statusText, { color: accentColor }]}>{statusLabel}</Text>
           </View>
 
           <View style={styles.barWrapper}>
-            <View style={[styles.track, { backgroundColor: colors.goalLevels[0] }]}>
+            <View style={[styles.track, { backgroundColor: trackColor }]}>
               <View
                 style={[
                   styles.fill,
-                  { backgroundColor: colors.goal, width: `${actualPercent}%` },
+                  { backgroundColor: accentColor, width: `${actualPercent}%` },
                 ]}
               />
             </View>
 
-            {/* Vertical Expected Progress Marker */}
-            {expectedPercent > 0 && expectedPercent < 100 ? (
+            {/* Vertical Expected Progress Marker (hidden once completed) */}
+            {!completed && expectedPercent > 0 && expectedPercent < 100 ? (
               <View
                 pointerEvents="none"
                 style={[
@@ -202,7 +207,9 @@ export default function GoalDetailScreen() {
           </View>
 
           <Text style={[styles.markerCaption, { color: colors.muted }]}>
-            The line marks where you should be today.
+            {completed
+              ? 'Target reached — nicely done!'
+              : 'The line marks where you should be today.'}
           </Text>
         </View>
 
@@ -210,13 +217,15 @@ export default function GoalDetailScreen() {
         <View
           style={[
             styles.card,
-            { backgroundColor: colors.card, borderColor: colors.goal },
+            { backgroundColor: colors.card, borderColor: accentColor },
           ]}>
           <Text style={[styles.paceHeadline, { color: colors.text }]}>
-            {paceCallout.headline}
+            {completed ? 'Goal completed!' : paceCallout.headline}
           </Text>
           <Text style={[styles.paceSubtext, { color: colors.muted }]}>
-            {paceCallout.subtext}
+            {completed
+              ? 'Reopen from the ••• menu if you want to log more progress.'
+              : paceCallout.subtext}
           </Text>
         </View>
 
@@ -362,9 +371,19 @@ export default function GoalDetailScreen() {
                       <Text style={[styles.logDate, { color: colors.text }]}>
                         {formatShortWeekdayDate(entry.date)}
                       </Text>
-                      <Text style={[styles.logAmount, { color: colors.text }]}>
-                        {entry.amount} {unit}
-                      </Text>
+                      <View style={styles.logRight}>
+                        <Text style={[styles.logAmount, { color: colors.text }]}>
+                          {entry.amount} {unit}
+                        </Text>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`Delete log from ${formatShortWeekdayDate(entry.date)}`}
+                          hitSlop={8}
+                          onPress={() => handleDeleteLog(entry)}
+                          style={({ pressed }) => [styles.logDeleteBtn, pressed && styles.pressed]}>
+                          <Ionicons name="close" size={16} color={colors.muted} />
+                        </Pressable>
+                      </View>
                     </View>
                   );
                 })}
@@ -377,24 +396,109 @@ export default function GoalDetailScreen() {
       {/* G. Sticky Bottom CTA (Count / Amount goals) */}
       {!isChecklist ? (
         <View style={styles.footer}>
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => setLogSheetOpen(true)}
-            style={({ pressed }) => [
-              styles.ctaButton,
-              { backgroundColor: colors.goal },
-              pressed && styles.pressed,
-            ]}>
-            <Text style={[styles.ctaText, { color: onAccentText }]}>{ctaLabel}</Text>
-          </Pressable>
+          {completed ? (
+            <View
+              accessibilityRole="text"
+              style={[
+                styles.ctaButton,
+                styles.completedCta,
+                { backgroundColor: colors.habitLevels[0], borderColor: colors.habit },
+              ]}>
+              <Ionicons name="checkmark-circle" size={20} color={colors.habit} />
+              <Text style={[styles.ctaText, { color: colors.habit }]}>Completed</Text>
+            </View>
+          ) : (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setLogSheetOpen(true)}
+              style={({ pressed }) => [
+                styles.ctaButton,
+                { backgroundColor: colors.goal },
+                pressed && styles.pressed,
+              ]}>
+              <Text style={[styles.ctaText, { color: onAccentText }]}>{ctaLabel}</Text>
+            </Pressable>
+          )}
         </View>
       ) : null}
 
-      <LogProgressSheet
-        visible={logSheetOpen}
-        goal={goal}
-        onClose={() => setLogSheetOpen(false)}
-        onSave={(amount, dateIso) => addGoalLog(goal.id, amount, dateIso)}
+      {!completed ? (
+        <LogProgressSheet
+          visible={logSheetOpen}
+          goal={goal}
+          onClose={() => setLogSheetOpen(false)}
+          onSave={(amount, dateIso) => addGoalLog(goal.id, amount, dateIso)}
+        />
+      ) : null}
+
+      {/* Theme-aware Goal Action Sheet */}
+      <ActionSheetModal
+        visible={menuOpen}
+        title={goal.title}
+        subtitle="Choose an action"
+        onClose={() => setMenuOpen(false)}
+        actions={[
+          ...(completed
+            ? [
+                {
+                  key: 'reopen',
+                  label: 'Reopen goal',
+                  icon: 'refresh-outline' as const,
+                  accentColor: colors.habit,
+                  onPress: () => reopenGoal(goal.id),
+                },
+              ]
+            : []),
+          {
+            key: 'edit',
+            label: 'Edit goal',
+            icon: 'create-outline',
+            accentColor: colors.goal,
+            onPress: () =>
+              router.push({
+                pathname: '/modal/add',
+                params: { mode: 'edit', type: 'goal', id: goal.id },
+              }),
+          },
+          {
+            key: 'delete',
+            label: 'Delete goal',
+            icon: 'trash-outline',
+            destructive: true,
+            onPress: () => setConfirmDeleteGoalOpen(true),
+          },
+        ]}
+      />
+
+      {/* Theme-aware Delete Goal Confirmation */}
+      <ConfirmDialogModal
+        visible={confirmDeleteGoalOpen}
+        title={`Delete "${goal.title}"?`}
+        message="This will also remove all logged progress for this goal."
+        confirmLabel="Delete"
+        onCancel={() => setConfirmDeleteGoalOpen(false)}
+        onConfirm={() => {
+          deleteGoal(goal.id);
+          router.back();
+        }}
+      />
+
+      {/* Theme-aware Delete Log Confirmation */}
+      <ConfirmDialogModal
+        visible={deleteLogTarget !== null}
+        title="Delete this log?"
+        message={
+          deleteLogTarget
+            ? `Remove ${deleteLogTarget.amount}${unit ? ` ${unit}` : ''} on ${formatShortWeekdayDate(deleteLogTarget.date)} and subtract it from your progress?`
+            : ''
+        }
+        confirmLabel="Delete"
+        onCancel={() => setDeleteLogTarget(null)}
+        onConfirm={() => {
+          if (deleteLogTarget) {
+            deleteGoalLog(goal.id, deleteLogTarget.id);
+          }
+        }}
       />
     </SafeAreaView>
   );
@@ -583,6 +687,14 @@ const styles = StyleSheet.create({
     ...Typography.label,
     fontWeight: '600',
   },
+  logRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+  },
+  logDeleteBtn: {
+    padding: 2,
+  },
   emptyLogs: {
     ...Typography.caption,
   },
@@ -592,10 +704,15 @@ const styles = StyleSheet.create({
     paddingBottom: Spacing.three,
   },
   ctaButton: {
+    flexDirection: 'row',
+    gap: Spacing.two,
     borderRadius: Radius.lg,
     paddingVertical: Spacing.three,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  completedCta: {
+    borderWidth: 1.25,
   },
   ctaText: {
     ...Typography.body,

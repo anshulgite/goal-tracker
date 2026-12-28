@@ -2,6 +2,7 @@
  * Reusable Goal Progress Card for the Today -> Goals segment.
  */
 
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Radius, Spacing, Typography } from '@/constants/theme';
@@ -11,6 +12,7 @@ import {
   getGoalCardPercent,
   getGoalHealthLabel,
   getGoalSummaryText,
+  isGoalCompleted,
 } from '@/utils/progressUtils';
 
 export interface GoalProgressCardProps {
@@ -25,9 +27,12 @@ export function GoalProgressCard({
   showActionLink = false,
 }: GoalProgressCardProps) {
   const colors = useThemeColors();
+  const completed = isGoalCompleted(goal);
   const percent = getGoalCardPercent(goal);
-  const statusLabel = getGoalHealthLabel(goal.healthStatus);
+  const statusLabel = getGoalHealthLabel(goal.healthStatus, completed);
   const summaryText = getGoalSummaryText(goal);
+  const barColor = completed ? colors.habit : colors.goal;
+  const trackColor = completed ? colors.habitLevels[0] : colors.goalLevels[0];
 
   return (
     <Pressable
@@ -37,20 +42,38 @@ export function GoalProgressCard({
       style={({ pressed }) => [
         styles.card,
         { backgroundColor: colors.card, borderColor: colors.border },
+        completed && styles.completedCard,
         pressed && styles.pressed,
       ]}>
       <View style={styles.topRow}>
-        <Text style={[styles.title, { color: colors.text }]} numberOfLines={1}>
-          {goal.title}
+        <View style={styles.titleRow}>
+          {completed ? (
+            <Ionicons name="checkmark-circle" size={18} color={colors.habit} />
+          ) : null}
+          <Text
+            style={[
+              styles.title,
+              { color: completed ? colors.muted : colors.text },
+            ]}
+            numberOfLines={1}>
+            {goal.title}
+          </Text>
+        </View>
+        <Text
+          style={[
+            styles.status,
+            { color: completed ? colors.habit : colors.muted },
+            completed && styles.statusCompleted,
+          ]}>
+          {statusLabel}
         </Text>
-        <Text style={[styles.status, { color: colors.muted }]}>{statusLabel}</Text>
       </View>
 
-      <View style={[styles.track, { backgroundColor: colors.goalLevels[0] }]}>
+      <View style={[styles.track, { backgroundColor: trackColor }]}>
         <View
           style={[
             styles.fill,
-            { backgroundColor: colors.goal, width: `${percent}%` },
+            { backgroundColor: barColor, width: `${percent}%` },
           ]}
         />
       </View>
@@ -59,7 +82,7 @@ export function GoalProgressCard({
         <Text style={[styles.summary, { color: colors.muted }]}>{summaryText}</Text>
       ) : null}
 
-      {showActionLink ? (
+      {showActionLink && !completed ? (
         <Text style={[styles.actionLink, { color: colors.goal }]}>
           Open goal and log {'\u203A'}
         </Text>
@@ -75,11 +98,20 @@ const styles = StyleSheet.create({
     padding: Spacing.three,
     gap: Spacing.two,
   },
+  completedCard: {
+    opacity: 0.82,
+  },
   topRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: Spacing.two,
+  },
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.one + Spacing.half,
+    flex: 1,
   },
   title: {
     ...Typography.body,
@@ -88,6 +120,9 @@ const styles = StyleSheet.create({
   },
   status: {
     ...Typography.caption,
+  },
+  statusCompleted: {
+    fontWeight: '600',
   },
   track: {
     height: Spacing.two,

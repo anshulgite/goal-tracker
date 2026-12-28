@@ -45,6 +45,7 @@ import {
   calculateHabitStreak,
   calculateProgressSummary,
   deriveGoalHealthStatus,
+  isGoalCompleted,
 } from '@/utils/progressUtils';
 
 const repository = createDataRepository();
@@ -83,12 +84,20 @@ export interface NewTaskInput {
 
 export type ImportStrategy = 'replace' | 'merge';
 
+export interface GoalCelebrationEvent {
+  id: string;
+  title: string;
+  nonce: number;
+}
+
 export interface AppDataContextValue {
   dataMode: DataMode;
   switchDataMode: (mode: DataMode) => Promise<void>;
   resetDemoData: () => Promise<void>;
   exportCurrentData: () => Promise<ExcelExportResult>;
   importIntoCurrentMode: (strategy: ImportStrategy) => Promise<ExcelImportSummary | null>;
+  celebration: GoalCelebrationEvent | null;
+  dismissCelebration: () => void;
   goals: Goal[];
   goalLogs: GoalLog[];
   plans: Plan[];
@@ -101,13 +110,16 @@ export interface AppDataContextValue {
   selectedGoalId: string | null;
   setSelectedGoalId: (goalId: string | null) => void;
   addHabit: (input: NewHabitInput) => void;
-  updateHabit: (habitId: string, patch: Partial<Pick<Habit, 'title' | 'subtitle' | 'repeatDays' | 'reminderTime' | 'showOnToday'>>) => void;
+  updateHabit: (habitId: string, updates: Partial<Habit>) => void;
   deleteHabit: (habitId: string) => void;
   toggleHabitToday: (habitId: string) => void;
   toggleHabitForDate: (habitId: string, isoDate: string) => void;
   addGoal: (input: NewGoalInput) => void;
+  updateGoal: (goalId: string, updates: Partial<Goal>) => void;
   deleteGoal: (goalId: string) => void;
+  reopenGoal: (goalId: string) => void;
   addGoalLog: (goalId: string, amount: number, dateIso: string) => void;
+  deleteGoalLog: (goalId: string, logId: string) => void;
   toggleGoalStep: (goalId: string, stepId: string) => void;
   addTask: (input: NewTaskInput) => void;
   toggleTask: (taskId: string) => void;
@@ -135,7 +147,16 @@ export function AppDataProvider({ children }: AppDataProviderProps) {
   const [habits, setHabits] = useState<Habit[]>([]);
   const [moods, setMoods] = useState<MoodEntry[]>([]);
   const [selectedGoalId, setSelectedGoalId] = useState<string | null>(null);
+  const [celebration, setCelebration] = useState<GoalCelebrationEvent | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
+
+  const triggerCelebration = useCallback((goal: Goal) => {
+    setCelebration({ id: goal.id, title: goal.title, nonce: Date.now() });
+  }, []);
+
+  const dismissCelebration = useCallback(() => {
+    setCelebration(null);
+  }, []);
 
   const applySnapshot = useCallback((snapshot: AppDataSnapshot) => {
     setHabits(normalizeHabits(snapshot.habits));
@@ -327,23 +348,33 @@ export function AppDataProvider({ children }: AppDataProviderProps) {
   }, []);
 
   const updateHabit = useCallback(
-    (
-      habitId: string,
-      patch: Partial<
-        Pick<Habit, 'title' | 'subtitle' | 'repeatDays' | 'reminderTime' | 'showOnToday'>
-      >
-    ) => {
+    (habitId: string, updates: Partial<Habit>) => {
       const mode = activeModeRef.current;
       setHabits((prev) => {
         const updated = prev.map((habit) => {
           if (habit.id !== habitId) return habit;
-          const nextTitle = patch.title ? patch.title.trim() : habit.title;
-          return {
+          const nextTitle =
+            typeof updates.title === 'string' && updates.title.trim().length > 0
+              ? updates.title.trim()
+              : habit.title;
+          const nextShortTitle =
+            updates.shortTitle !== undefined
+              ? updates.shortTitle
+              : nextTitle.length > 12
+                ? `${nextTitle.slice(0, 11).trim()}…`
+                : nextTitle;
+          const nextHabit: Habit = {
             ...habit,
-            ...patch,
+            ...updates,
+            id: habit.id,
+            createdAt: habit.createdAt,
             title: nextTitle,
-            shortTitle: nextTitle.length > 12 ? `${nextTitle.slice(0, 11).trim()}…` : nextTitle,
+            shortTitle: nextShortTitle,
             updatedAt: new Date().toISOString(),
+          };
+          return {
+            ...nextHabit,
+            streakDays: calculateHabitStreak(nextHabit),
           };
         });
         void repository.saveHabits(mode, updated);
@@ -450,6 +481,100 @@ export function AppDataProvider({ children }: AppDataProviderProps) {
     });
   }, []);
 
+  const updateGoal = useCallback((goalId: string, updates: Partial<Goal>) => {
+    const mode = activeModeRef.current;
+    const todayKey = getTodayIsoDate();
+    setGoals((prev) => {
+      const updated = prev.map((goal) => {
+        if (goal.id !== goalId) return goal;
+        const nextTitle =
+          typeof updates.title === 'string' && updates.title.trim().length > 0
+            ? updates.title.trim()
+            : goal.title;
+        const nextDeadline = updates.deadline ?? updates.targetDate ?? goal.deadline ?? goal.targetDate;
+        const nextType = updates.type ?? goal.type;
+        const isChecklist = nextType === 'checklist';
+        const nextSteps = isChecklist ? (updates.steps ?? goal.steps ?? []) : undefined;
+        const nextUnit = isChecklist ? 'steps' : (updates.unit ?? goal.unit ?? goal.unitLabel ?? '').trim();
+
+        const nextTarget = Math.max(
+          0,
+          isChecklist
+            ? nextSteps?.length ?? 0
+            : updates.targetValue ?? goal.targetValue ?? 0
+        );
+        const rawCurrent = Math.max(
+          0,
+          isChecklist
+            ? nextSteps?.filter((step) => step.isCompleted).length ?? 0
+            : updates.currentValue ?? goal.currentValue ?? 0
+        );
+        const nextCurrent =
+          !isChecklist && nextTarget > 0 ? Math.min(nextTarget, rawCurrent) : rawCurrent;
+        const completedNow = isChecklist
+          ? Boolean(nextSteps && nextSteps.length > 0 && nextCurrent >= nextSteps.length)
+          : nextTarget > 0 && nextCurrent >= nextTarget;
+
+        const nextGoal: Goal = {
+          ...goal,
+          ...updates,
+          id: goal.id,
+          createdAt: goal.createdAt,
+          title: nextTitle,
+          shortTitle:
+            updates.shortTitle !== undefined
+              ? updates.shortTitle
+              : nextTitle.length > 14
+                ? `${nextTitle.slice(0, 13).trim()}…`
+                : nextTitle,
+          type: nextType,
+          deadline: nextDeadline,
+          targetDate: nextDeadline,
+          dueLabel: nextDeadline ? formatDisplayDate(nextDeadline) : goal.dueLabel,
+          currentValue: nextCurrent,
+          targetValue: nextTarget,
+          unit: nextUnit || undefined,
+          unitLabel: nextUnit || (isChecklist ? 'steps' : 'units'),
+          paceUnitLabel: nextUnit || (isChecklist ? 'steps' : undefined),
+          steps: nextSteps,
+          isCompleted: completedNow,
+          completedAt: completedNow ? (goal.completedAt ?? todayKey) : undefined,
+          status: completedNow ? 'completed' : 'active',
+          updatedAt: new Date().toISOString(),
+        };
+
+        return {
+          ...nextGoal,
+          healthStatus: completedNow ? 'on_track' : deriveGoalHealthStatus(nextGoal),
+        };
+      });
+      void repository.saveGoals(mode, updated);
+      return updated;
+    });
+  }, []);
+
+  const reopenGoal = useCallback((goalId: string) => {
+    const mode = activeModeRef.current;
+    setGoals((prev) => {
+      const updated = prev.map((goal) => {
+        if (goal.id !== goalId) return goal;
+        const nextGoal: Goal = {
+          ...goal,
+          isCompleted: false,
+          completedAt: undefined,
+          status: 'active',
+          updatedAt: new Date().toISOString(),
+        };
+        return {
+          ...nextGoal,
+          healthStatus: deriveGoalHealthStatus(nextGoal),
+        };
+      });
+      void repository.saveGoals(mode, updated);
+      return updated;
+    });
+  }, []);
+
   const deleteGoal = useCallback((goalId: string) => {
     const mode = activeModeRef.current;
     setGoals((prev) => {
@@ -465,80 +590,173 @@ export function AppDataProvider({ children }: AppDataProviderProps) {
     setSelectedGoalId((prev) => (prev === goalId ? null : prev));
   }, []);
 
-  const addGoalLog = useCallback((goalId: string, amount: number, dateIso: string) => {
-    if (amount <= 0) return;
-    const mode = activeModeRef.current;
-    const dateKey = dateIso.slice(0, 10);
-    const newLog: GoalLog = {
-      id: `log-${Date.now()}`,
-      goalId,
-      amount,
-      date: dateKey,
-    };
+  const addGoalLog = useCallback(
+    (goalId: string, amount: number, dateIso: string) => {
+      if (amount <= 0) return;
+      const targetGoal = goals.find((item) => item.id === goalId);
+      if (!targetGoal || isGoalCompleted(targetGoal)) return;
 
-    setGoalLogs((prev) => {
-      const updated = [newLog, ...prev].sort((a, b) => (a.date < b.date ? 1 : -1));
-      void repository.saveGoalLogs(mode, updated);
-      return updated;
-    });
+      const mode = activeModeRef.current;
+      const dateKey = dateIso.slice(0, 10);
+      const todayKey = getTodayIsoDate();
+      const currentVal = targetGoal.currentValue ?? 0;
+      const targetVal = targetGoal.targetValue ?? 0;
+      const rawNext = Number((currentVal + amount).toFixed(1));
+      const clampedNext = targetVal > 0 ? Math.min(targetVal, rawNext) : rawNext;
+      const effectiveDelta = Number((clampedNext - currentVal).toFixed(1));
+      if (effectiveDelta <= 0) return;
 
-    setGoals((prev) => {
-      const updated = prev.map((goal) => {
-        if (goal.id !== goalId) return goal;
-        const nextCurrent = Number(((goal.currentValue ?? 0) + amount).toFixed(1));
-        const nextLevel = logIntensityLevel(amount, goal.targetValue);
-        const existingLevel = goal.activityLogs?.[dateKey] ?? 0;
-        const mergedLevel = Math.max(existingLevel, nextLevel) as HeatmapLevel;
+      const justCompleted = targetVal > 0 && clampedNext >= targetVal;
 
-        const nextGoal: Goal = {
-          ...goal,
-          currentValue: nextCurrent,
-          activityLogs: {
-            ...goal.activityLogs,
-            [dateKey]: mergedLevel,
-          },
-          updatedAt: new Date().toISOString(),
-        };
-        return {
-          ...nextGoal,
-          healthStatus: deriveGoalHealthStatus(nextGoal),
-        };
+      const newLog: GoalLog = {
+        id: `log-${Date.now()}`,
+        goalId,
+        amount: effectiveDelta,
+        date: dateKey,
+      };
+
+      setGoalLogs((prev) => {
+        const updated = [newLog, ...prev].sort((a, b) => (a.date < b.date ? 1 : -1));
+        void repository.saveGoalLogs(mode, updated);
+        return updated;
       });
-      void repository.saveGoals(mode, updated);
-      return updated;
-    });
-  }, []);
 
-  const toggleGoalStep = useCallback((goalId: string, stepId: string) => {
-    const mode = activeModeRef.current;
-    const todayKey = getTodayIsoDate();
-    setGoals((prev) => {
-      const updated = prev.map((goal) => {
-        if (goal.id !== goalId || !goal.steps) return goal;
-        const nextSteps = goal.steps.map((step) =>
-          step.id === stepId ? { ...step, isCompleted: !step.isCompleted } : step
-        );
-        const completedCount = nextSteps.filter((step) => step.isCompleted).length;
-        const nextGoal: Goal = {
-          ...goal,
-          steps: nextSteps,
-          currentValue: completedCount,
-          targetValue: nextSteps.length,
-          activityLogs: {
-            ...goal.activityLogs,
-            [todayKey]: Math.max(goal.activityLogs?.[todayKey] ?? 0, 2) as HeatmapLevel,
-          },
-          updatedAt: new Date().toISOString(),
-        };
-        return {
-          ...nextGoal,
-          healthStatus: deriveGoalHealthStatus(nextGoal),
-        };
+      setGoals((prev) => {
+        const updated = prev.map((goal) => {
+          if (goal.id !== goalId) return goal;
+          const nextLevel = logIntensityLevel(effectiveDelta, goal.targetValue);
+          const existingLevel = goal.activityLogs?.[dateKey] ?? 0;
+          const mergedLevel = Math.max(existingLevel, nextLevel) as HeatmapLevel;
+
+          const nextGoal: Goal = {
+            ...goal,
+            currentValue: clampedNext,
+            isCompleted: justCompleted ? true : goal.isCompleted,
+            completedAt: justCompleted ? (goal.completedAt ?? todayKey) : goal.completedAt,
+            status: justCompleted ? 'completed' : 'active',
+            activityLogs: {
+              ...goal.activityLogs,
+              [dateKey]: mergedLevel,
+            },
+            updatedAt: new Date().toISOString(),
+          };
+          return {
+            ...nextGoal,
+            healthStatus: justCompleted ? 'on_track' : deriveGoalHealthStatus(nextGoal),
+          };
+        });
+        void repository.saveGoals(mode, updated);
+        return updated;
       });
-      void repository.saveGoals(mode, updated);
-      return updated;
-    });
-  }, []);
+
+      if (justCompleted) {
+        triggerCelebration(targetGoal);
+      }
+    },
+    [goals, triggerCelebration]
+  );
+
+  const deleteGoalLog = useCallback(
+    (goalId: string, logId: string) => {
+      const mode = activeModeRef.current;
+      const targetLog = goalLogs.find((log) => log.id === logId && log.goalId === goalId);
+      if (!targetLog) return;
+
+      const remainingLogs = goalLogs.filter((log) => log.id !== logId);
+      setGoalLogs(remainingLogs);
+      void repository.saveGoalLogs(mode, remainingLogs);
+
+      setGoals((prev) => {
+        const updated = prev.map((goal) => {
+          if (goal.id !== goalId) return goal;
+          const nextCurrent = Math.max(
+            0,
+            Number(((goal.currentValue ?? 0) - targetLog.amount).toFixed(1))
+          );
+          const targetVal = goal.targetValue ?? 0;
+          const stillCompleted = targetVal > 0 && nextCurrent >= targetVal;
+
+          const logsOnSameDate = remainingLogs.filter(
+            (log) => log.goalId === goalId && log.date === targetLog.date
+          );
+          const nextActivityLogs: Record<string, HeatmapLevel> = { ...goal.activityLogs };
+          if (logsOnSameDate.length === 0) {
+            delete nextActivityLogs[targetLog.date];
+          } else {
+            const totalForDate = logsOnSameDate.reduce((sum, log) => sum + log.amount, 0);
+            nextActivityLogs[targetLog.date] = logIntensityLevel(totalForDate, goal.targetValue);
+          }
+
+          const nextGoal: Goal = {
+            ...goal,
+            currentValue: nextCurrent,
+            isCompleted: stillCompleted,
+            completedAt: stillCompleted ? goal.completedAt : undefined,
+            status: stillCompleted ? 'completed' : 'active',
+            activityLogs: nextActivityLogs,
+            updatedAt: new Date().toISOString(),
+          };
+          return {
+            ...nextGoal,
+            healthStatus: stillCompleted ? 'on_track' : deriveGoalHealthStatus(nextGoal),
+          };
+        });
+        void repository.saveGoals(mode, updated);
+        return updated;
+      });
+    },
+    [goalLogs]
+  );
+
+  const toggleGoalStep = useCallback(
+    (goalId: string, stepId: string) => {
+      const mode = activeModeRef.current;
+      const todayKey = getTodayIsoDate();
+      let completedGoalToCelebrate: Goal | null = null;
+
+      setGoals((prev) => {
+        const updated = prev.map((goal) => {
+          if (goal.id !== goalId || !goal.steps) return goal;
+          const wasCompleted = isGoalCompleted(goal);
+          const nextSteps = goal.steps.map((step) =>
+            step.id === stepId ? { ...step, isCompleted: !step.isCompleted } : step
+          );
+          const completedCount = nextSteps.filter((step) => step.isCompleted).length;
+          const isNowCompleted = nextSteps.length > 0 && completedCount === nextSteps.length;
+
+          if (!wasCompleted && isNowCompleted) {
+            completedGoalToCelebrate = goal;
+          }
+
+          const nextGoal: Goal = {
+            ...goal,
+            steps: nextSteps,
+            currentValue: completedCount,
+            targetValue: nextSteps.length,
+            isCompleted: isNowCompleted,
+            completedAt: isNowCompleted ? (goal.completedAt ?? todayKey) : undefined,
+            status: isNowCompleted ? 'completed' : 'active',
+            activityLogs: {
+              ...goal.activityLogs,
+              [todayKey]: Math.max(goal.activityLogs?.[todayKey] ?? 0, 2) as HeatmapLevel,
+            },
+            updatedAt: new Date().toISOString(),
+          };
+          return {
+            ...nextGoal,
+            healthStatus: isNowCompleted ? 'on_track' : deriveGoalHealthStatus(nextGoal),
+          };
+        });
+        void repository.saveGoals(mode, updated);
+        return updated;
+      });
+
+      if (completedGoalToCelebrate) {
+        triggerCelebration(completedGoalToCelebrate);
+      }
+    },
+    [triggerCelebration]
+  );
 
   // --- Tasks CRUD ---
   const addTask = useCallback((input: NewTaskInput) => {
@@ -642,6 +860,8 @@ export function AppDataProvider({ children }: AppDataProviderProps) {
       resetDemoData,
       exportCurrentData,
       importIntoCurrentMode,
+      celebration,
+      dismissCelebration,
       goals,
       goalLogs,
       plans,
@@ -659,8 +879,11 @@ export function AppDataProvider({ children }: AppDataProviderProps) {
       toggleHabitToday,
       toggleHabitForDate,
       addGoal,
+      updateGoal,
       deleteGoal,
+      reopenGoal,
       addGoalLog,
+      deleteGoalLog,
       toggleGoalStep,
       addTask,
       toggleTask,
@@ -675,6 +898,8 @@ export function AppDataProvider({ children }: AppDataProviderProps) {
       resetDemoData,
       exportCurrentData,
       importIntoCurrentMode,
+      celebration,
+      dismissCelebration,
       goals,
       goalLogs,
       plans,
@@ -691,8 +916,11 @@ export function AppDataProvider({ children }: AppDataProviderProps) {
       toggleHabitToday,
       toggleHabitForDate,
       addGoal,
+      updateGoal,
       deleteGoal,
+      reopenGoal,
       addGoalLog,
+      deleteGoalLog,
       toggleGoalStep,
       addTask,
       toggleTask,

@@ -2,8 +2,18 @@
  * Barrel export for shared, reusable UI components.
  */
 
+export {
+  ActionSheetModal,
+  type ActionSheetItem,
+  type ActionSheetModalProps,
+} from './ActionSheetModal';
 export { ActivityHeatmapCard, type ActivityHeatmapCardProps } from './ActivityHeatmapCard';
 export { ChecklistStepsInput, type ChecklistStepsInputProps } from './ChecklistStepsInput';
+export {
+  ConfettiCelebration,
+  type ConfettiCelebrationProps,
+} from './ConfettiCelebration';
+export { ConfirmDialogModal, type ConfirmDialogModalProps } from './ConfirmDialogModal';
 export { DataModeButton, DemoModeBadge } from './DataModeControl';
 export { DatePickerModal, type DatePickerModalProps } from './DatePickerModal';
 export { DayOfWeekSelector, type DayOfWeekSelectorProps } from './DayOfWeekSelector';

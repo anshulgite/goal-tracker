@@ -1,104 +1,167 @@
 /**
- * Reusable 5-level Activity Heatmap Card supporting both Habits and Goals ramps.
- * Includes pinned row labels, horizontal scrolling for month/year ranges,
- * bottom-right legend, and interactive floating tap tooltip.
+ * Reusable 5-level Activity Heatmap Card supporting:
+ * - `1 week` full-width daily grid (M–S)
+ * - `1 month` horizontally scrollable daily grid
+ * - `1 year` GitHub-style horizontally scrollable 52/53-week grid (Jan–Dec)
+ *
+ * Keeps row labels pinned on the left with `overflow: 'hidden'` on the scroll
+ * region, auto-scrolls to the latest weeks/days, and shows exact details in a
+ * clean non-overlapping bar right below the grid when any tile is tapped.
  */
 
-import { useEffect, useState } from 'react';
+import { type ComponentRef, useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { type HeatmapLevels, Radius, Spacing, Typography } from '@/constants/theme';
-import { useAppTheme } from '@/context/ThemeContext';
+import { useThemeColors } from '@/hooks/useThemeColors';
 import type { HeatmapLevel, HeatmapRow } from '@/types';
 
-const LABEL_COLUMN_WIDTH = 86;
+const LABEL_COLUMN_WIDTH = 96;
 const WEEK_TILE_GAP = 5;
-const COMPACT_TILE_SIZE = 20;
-const COMPACT_TILE_GAP = 4;
+const MONTH_TILE_SIZE = 20;
+const MONTH_TILE_GAP = 4;
+const YEAR_TILE_SIZE = 15;
+const YEAR_TILE_GAP = 4;
 
 interface SelectedCell {
   rowId: string;
-  rowIndex: number;
   colIndex: number;
-  label: string;
-  level: HeatmapLevel;
+  detail: string;
 }
 
 export interface ActivityHeatmapCardProps {
   rows: readonly HeatmapRow[];
   columns: readonly string[];
   levels: HeatmapLevels;
-  scrollable?: boolean;
+  variant?: 'week' | 'month' | 'year';
+  showCompletionBadges?: boolean;
+  resetKey?: string;
 }
 
 export function ActivityHeatmapCard({
   rows,
   columns,
   levels,
-  scrollable = false,
+  variant = 'week',
+  showCompletionBadges = false,
+  resetKey,
 }: ActivityHeatmapCardProps) {
-  const { colors, isDark } = useAppTheme();
+  const colors = useThemeColors();
+  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const [selectedCell, setSelectedCell] = useState<SelectedCell | null>(null);
+
+  const isScrollable = variant !== 'week';
+  const tileSize = variant === 'year' ? YEAR_TILE_SIZE : MONTH_TILE_SIZE;
+  const tileGap = variant === 'year' ? YEAR_TILE_GAP : MONTH_TILE_GAP;
+  const isYear = variant === 'year';
 
   useEffect(() => {
     setSelectedCell(null);
-  }, [columns.length, rows.length]);
+  }, [resetKey, variant, columns.length, rows.length]);
 
   const handleTilePress = (
     row: HeatmapRow,
-    rowIndex: number,
     colIndex: number,
     level: HeatmapLevel
   ) => {
+    const detail = row.details[colIndex] ?? `${row.label}: level ${level} of 4`;
     setSelectedCell((prev) => {
       if (prev && prev.rowId === row.id && prev.colIndex === colIndex) {
         return null;
       }
-      return { rowId: row.id, rowIndex, colIndex, label: row.label, level };
+      return { rowId: row.id, colIndex, detail };
     });
   };
 
-  const tooltipBg = isDark ? colors.background : colors.text;
-  const tooltipText = isDark ? colors.text : colors.card;
-
   const renderGridContent = () => (
-    <View style={scrollable ? styles.scrollableGrid : styles.fullWidthGrid}>
-      {/* Day / Bucket Header */}
-      <View style={[styles.headerRow, scrollable ? styles.compactGap : styles.weekGap]}>
+    <View
+      style={[
+        isScrollable ? styles.scrollableGrid : styles.fullWidthGrid,
+        { gap: isScrollable ? tileGap : WEEK_TILE_GAP },
+      ]}>
+      {/* Column Header (Day letters, Day numbers, or Jan–Dec month names) */}
+      <View
+        style={[
+          styles.headerRow,
+          { gap: isScrollable ? tileGap : WEEK_TILE_GAP },
+        ]}>
         {columns.map((col, colIndex) => (
           <View
             key={`col-head-${colIndex}`}
-            style={scrollable ? styles.compactHeaderCell : styles.weekCell}>
-            <Text style={[styles.colHeaderText, { color: colors.muted }]} numberOfLines={1}>
-              {col}
-            </Text>
+            style={
+              isScrollable
+                ? [styles.compactHeaderCell, { width: tileSize }]
+                : styles.weekCell
+            }>
+            {col ? (
+              <Text
+                style={[
+                  styles.colHeaderText,
+                  isYear && styles.monthHeaderText,
+                  { color: colors.muted },
+                ]}
+                numberOfLines={1}>
+                {col}
+              </Text>
+            ) : null}
           </View>
         ))}
       </View>
 
       {/* Tile Rows */}
-      {rows.map((row, rowIndex) => (
+      {rows.map((row) => (
         <View
           key={row.id}
-          style={[styles.tileRow, scrollable ? styles.compactGap : styles.weekGap]}>
+          style={[
+            styles.tileRow,
+            { gap: isScrollable ? tileGap : WEEK_TILE_GAP },
+          ]}>
           {row.levels.map((level, colIndex) => {
             const isSelected =
               selectedCell?.rowId === row.id && selectedCell.colIndex === colIndex;
+            const showBadge =
+              showCompletionBadges && Boolean(row.completionFlags?.[colIndex]);
+            const badgeFontSize = variant === 'year' ? 9 : variant === 'month' ? 11 : 14;
+            const badgeLineHeight =
+              variant === 'year' ? YEAR_TILE_SIZE : variant === 'month' ? MONTH_TILE_SIZE : 20;
+
             return (
               <Pressable
                 key={`${row.id}-cell-${colIndex}`}
                 accessibilityRole="button"
-                accessibilityLabel={`${row.label}: level ${level} of 4`}
-                onPress={() => handleTilePress(row, rowIndex, colIndex, level)}
+                accessibilityLabel={
+                  row.details[colIndex] ?? `${row.label}: level ${level} of 4`
+                }
+                hitSlop={isYear ? 2 : 0}
+                onPress={() => handleTilePress(row, colIndex, level)}
                 style={[
-                  scrollable ? styles.compactTile : styles.weekTile,
+                  styles.tileBase,
+                  isScrollable
+                    ? [
+                        styles.compactTile,
+                        {
+                          width: tileSize,
+                          height: tileSize,
+                          borderRadius: isYear ? 4 : 5,
+                        },
+                      ]
+                    : styles.weekTile,
                   {
-                    backgroundColor: levels[level],
+                    backgroundColor: showBadge ? levels[4] : levels[level],
                     borderColor: isSelected ? colors.text : 'transparent',
-                    borderWidth: isSelected ? 1.5 : 0,
+                    borderWidth: isSelected ? 1.75 : 0,
                   },
-                ]}
-              />
+                ]}>
+                {showBadge ? (
+                  <Text
+                    style={[
+                      styles.completionEmoji,
+                      { fontSize: badgeFontSize, lineHeight: badgeLineHeight },
+                    ]}>
+                    {'\u{1F389}'}
+                  </Text>
+                ) : null}
+              </Pressable>
             );
           })}
         </View>
@@ -116,13 +179,20 @@ export function ActivityHeatmapCard({
         { backgroundColor: colors.card, borderColor: colors.border },
       ]}>
       <View style={styles.matrixRow}>
-        {/* Pinned left labels */}
-        <View style={styles.labelsColumn}>
+        {/* Fixed Left Label Column */}
+        <View
+          style={[
+            styles.labelsColumn,
+            { gap: isScrollable ? tileGap : WEEK_TILE_GAP },
+          ]}>
           <View style={styles.labelHeaderSpacer} />
           {rows.map((row) => (
             <View
               key={`label-${row.id}`}
-              style={scrollable ? styles.compactLabelCell : styles.weekLabelCell}>
+              style={{
+                height: isScrollable ? tileSize : 30,
+                justifyContent: 'center',
+              }}>
               <Text style={[styles.rowLabel, { color: colors.text }]} numberOfLines={1}>
                 {row.label}
               </Text>
@@ -130,10 +200,16 @@ export function ActivityHeatmapCard({
           ))}
         </View>
 
-        {/* Heatmap columns */}
+        {/* Scrollable Right Grid (clipped so tiles never bleed behind labels) */}
         <View style={styles.gridArea}>
-          {scrollable ? (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+          {isScrollable ? (
+            <ScrollView
+              ref={scrollRef}
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              onContentSizeChange={() => {
+                scrollRef.current?.scrollToEnd({ animated: false });
+              }}>
               {renderGridContent()}
             </ScrollView>
           ) : (
@@ -142,21 +218,16 @@ export function ActivityHeatmapCard({
         </View>
       </View>
 
-      {/* Interactive Floating Tooltip */}
+      {/* Clean non-overlapping detail bar below grid */}
       {selectedCell ? (
-        <View style={styles.tooltipAnchor} pointerEvents="none">
-          <View
-            style={[
-              styles.tooltipBadge,
-              {
-                backgroundColor: tooltipBg,
-                borderColor: colors.border,
-              },
-            ]}>
-            <Text style={[styles.tooltipText, { color: tooltipText }]}>
-              {selectedCell.label}: level {selectedCell.level} of 4
-            </Text>
-          </View>
+        <View
+          style={[
+            styles.detailBar,
+            { backgroundColor: colors.background, borderColor: colors.border },
+          ]}>
+          <Text style={[styles.detailText, { color: colors.text }]}>
+            {selectedCell.detail}
+          </Text>
         </View>
       ) : null}
 
@@ -191,18 +262,9 @@ const styles = StyleSheet.create({
   labelsColumn: {
     width: LABEL_COLUMN_WIDTH,
     paddingRight: Spacing.two,
-    gap: WEEK_TILE_GAP,
   },
   labelHeaderSpacer: {
     height: 18,
-  },
-  weekLabelCell: {
-    height: 30,
-    justifyContent: 'center',
-  },
-  compactLabelCell: {
-    height: COMPACT_TILE_SIZE,
-    justifyContent: 'center',
   },
   rowLabel: {
     ...Typography.caption,
@@ -210,12 +272,10 @@ const styles = StyleSheet.create({
   },
   gridArea: {
     flex: 1,
+    overflow: 'hidden',
   },
-  fullWidthGrid: {
-    gap: WEEK_TILE_GAP,
-  },
+  fullWidthGrid: {},
   scrollableGrid: {
-    gap: COMPACT_TILE_GAP,
     paddingRight: Spacing.two,
   },
   headerRow: {
@@ -227,48 +287,44 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
   },
-  weekGap: {
-    gap: WEEK_TILE_GAP,
-  },
-  compactGap: {
-    gap: COMPACT_TILE_GAP,
-  },
   weekCell: {
     flex: 1,
     alignItems: 'center',
   },
   compactHeaderCell: {
-    width: COMPACT_TILE_SIZE,
-    alignItems: 'center',
+    alignItems: 'flex-start',
+    overflow: 'visible',
   },
   colHeaderText: {
     ...Typography.caption,
     fontSize: 11,
+    lineHeight: 14,
+  },
+  monthHeaderText: {
+    minWidth: 28,
+    fontWeight: '500',
+  },
+  tileBase: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  completionEmoji: {
+    textAlign: 'center',
   },
   weekTile: {
     flex: 1,
     height: 30,
     borderRadius: Radius.sm + 1,
   },
-  compactTile: {
-    width: COMPACT_TILE_SIZE,
-    height: COMPACT_TILE_SIZE,
-    borderRadius: Radius.sm - 1,
-  },
-  tooltipAnchor: {
-    position: 'absolute',
-    top: '42%',
-    left: LABEL_COLUMN_WIDTH,
-    right: Spacing.three,
-    alignItems: 'center',
-  },
-  tooltipBadge: {
+  compactTile: {},
+  detailBar: {
     borderWidth: 1,
-    borderRadius: Radius.sm,
-    paddingVertical: Spacing.one + Spacing.half,
+    borderRadius: Radius.md,
+    paddingVertical: Spacing.two,
     paddingHorizontal: Spacing.two + Spacing.half,
   },
-  tooltipText: {
+  detailText: {
     ...Typography.caption,
     fontWeight: '600',
   },

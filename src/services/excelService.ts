@@ -72,6 +72,8 @@ interface GoalRow {
   dueLabel: string;
   status: string;
   healthStatus: string;
+  isCompleted: boolean;
+  completedAt: string;
   currentValue: number;
   targetValue: number;
   unit: string;
@@ -273,6 +275,8 @@ function buildWorkbook(snapshot: AppDataSnapshot): XLSX.WorkBook {
     dueLabel: goal.dueLabel ?? '',
     status: goal.status,
     healthStatus: goal.healthStatus ?? 'on_track',
+    isCompleted: Boolean(goal.isCompleted || goal.status === 'completed'),
+    completedAt: goal.completedAt ?? '',
     currentValue: goal.currentValue ?? 0,
     targetValue: goal.targetValue ?? 0,
     unit: goal.unit ?? '',
@@ -466,6 +470,8 @@ function parseWorkbookToSnapshot(workbook: XLSX.WorkBook): AppDataSnapshot {
       dueLabel: asString(row.dueLabel) || undefined,
       status,
       healthStatus,
+      isCompleted: asBoolean(row.isCompleted, status === 'completed'),
+      completedAt: asString(row.completedAt) || undefined,
       currentValue: asNumber(row.currentValue, 0),
       targetValue: asNumber(row.targetValue, 0),
       unit: asString(row.unit) || undefined,

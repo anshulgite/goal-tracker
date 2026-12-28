@@ -12,6 +12,7 @@ import {
   getGoalHealthLabel,
   getGoalPaceProjection,
   getGoalStatsRowLabel,
+  isGoalCompleted,
 } from '@/utils/progressUtils';
 
 export interface ProgressToTargetCardProps {
@@ -35,10 +36,13 @@ export function ProgressToTargetCard({
 
       <View style={styles.list}>
         {goals.map((goal) => {
+          const completed = isGoalCompleted(goal);
           const percent = getGoalCardPercent(goal);
-          const statusLabel = getGoalHealthLabel(goal.healthStatus);
+          const statusLabel = getGoalHealthLabel(goal.healthStatus, completed);
           const rowLabel = getGoalStatsRowLabel(goal);
           const paceText = getGoalPaceProjection(goal);
+          const accent = completed ? colors.habit : colors.goal;
+          const track = completed ? colors.habitLevels[0] : colors.goalLevels[0];
 
           return (
             <Pressable
@@ -50,14 +54,14 @@ export function ProgressToTargetCard({
                 <Text style={[styles.title, { color: colors.text }]} numberOfLines={1}>
                   {rowLabel}
                 </Text>
-                <Text style={[styles.status, { color: colors.goal }]}>{statusLabel}</Text>
+                <Text style={[styles.status, { color: accent }]}>{statusLabel}</Text>
               </View>
 
-              <View style={[styles.track, { backgroundColor: colors.goalLevels[0] }]}>
+              <View style={[styles.track, { backgroundColor: track }]}>
                 <View
                   style={[
                     styles.fill,
-                    { backgroundColor: colors.goal, width: `${percent}%` },
+                    { backgroundColor: accent, width: `${percent}%` },
                   ]}
                 />
               </View>

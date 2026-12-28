@@ -10,13 +10,15 @@ import * as SystemUI from 'expo-system-ui';
 import { useEffect, useMemo } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
-import { AppDataProvider } from '@/context/AppDataContext';
+import { ConfettiCelebration } from '@/components/ConfettiCelebration';
+import { AppDataProvider, useAppData } from '@/context/AppDataContext';
 import { AppThemeProvider, useAppTheme } from '@/context/ThemeContext';
 
 SplashScreen.preventAutoHideAsync();
 
 function RootNavigator() {
   const { isDark, colors } = useAppTheme();
+  const { celebration, dismissCelebration } = useAppData();
 
   useEffect(() => {
     void SplashScreen.hideAsync();
@@ -58,6 +60,12 @@ function RootNavigator() {
           options={{ presentation: 'modal', headerShown: false }}
         />
       </Stack>
+      <ConfettiCelebration
+        visible={celebration !== null}
+        title={celebration?.title}
+        triggerKey={celebration?.nonce}
+        onFinish={dismissCelebration}
+      />
     </ThemeProvider>
   );
 }

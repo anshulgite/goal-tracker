@@ -11,6 +11,8 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
+  ActionSheetModal,
+  ConfirmDialogModal,
   DataModeButton,
   DemoModeBadge,
   EmptyStateCard,
@@ -23,19 +25,45 @@ import {
 import { Radius, Spacing, Typography } from '@/constants/theme';
 import { useAppData } from '@/context/AppDataContext';
 import { useAppTheme } from '@/context/ThemeContext';
+import type { Habit } from '@/types';
 import { formatHeaderDate } from '@/utils/dateUtils';
-import { countCompletedHabitsToday, getBestHabitStreak } from '@/utils/progressUtils';
+import {
+  countCompletedHabitsToday,
+  getBestHabitStreak,
+  isGoalCompleted,
+} from '@/utils/progressUtils';
 
 type TodaySegment = 'habits' | 'goals';
 
 export default function TodayScreen() {
   const { colors, isDark, toggleTheme } = useAppTheme();
-  const { todayHabits, goals, todayMood, toggleHabitToday, setTodayMood } = useAppData();
+  const {
+    todayHabits,
+    goals,
+    todayMood,
+    toggleHabitToday,
+    deleteHabit,
+    setTodayMood,
+  } = useAppData();
   const [segment, setSegment] = useState<TodaySegment>('habits');
+  const [actionHabit, setActionHabit] = useState<Habit | null>(null);
+  const [deleteTargetHabit, setDeleteTargetHabit] = useState<Habit | null>(null);
+
+  const handleOpenHabitActions = (habit: Habit) => {
+    setActionHabit(habit);
+  };
 
   const headerDateLabel = useMemo(() => formatHeaderDate(), []);
   const completedCount = useMemo(() => countCompletedHabitsToday(todayHabits), [todayHabits]);
   const bestStreak = useMemo(() => getBestHabitStreak(todayHabits), [todayHabits]);
+  const activeGoals = useMemo(
+    () => goals.filter((goal) => !isGoalCompleted(goal)),
+    [goals]
+  );
+  const completedGoals = useMemo(
+    () => goals.filter((goal) => isGoalCompleted(goal)),
+    [goals]
+  );
 
   const segmentOptions = useMemo<readonly SegmentOption<TodaySegment>[]>(
     () => [
@@ -116,6 +144,7 @@ export default function TodayScreen() {
                     key={habit.id}
                     habit={habit}
                     onToggleToday={toggleHabitToday}
+                    onOpenActions={handleOpenHabitActions}
                   />
                 ))}
               </View>
@@ -128,23 +157,90 @@ export default function TodayScreen() {
             message="No goals yet. Tap + to create your first goal."
           />
         ) : (
-          <View style={styles.list}>
-            {goals.map((goal) => (
-              <GoalProgressCard
-                key={goal.id}
-                goal={goal}
-                showActionLink={goal.healthStatus === 'at_risk'}
-                onPress={(goalId) =>
-                  router.push({ pathname: '/goal/[id]', params: { id: goalId } })
-                }
-              />
-            ))}
+          <View style={styles.section}>
+            <View style={styles.list}>
+              {activeGoals.map((goal) => (
+                <GoalProgressCard
+                  key={goal.id}
+                  goal={goal}
+                  showActionLink={goal.healthStatus === 'at_risk'}
+                  onPress={(goalId) =>
+                    router.push({ pathname: '/goal/[id]', params: { id: goalId } })
+                  }
+                />
+              ))}
+            </View>
+
+            {completedGoals.length > 0 ? (
+              <View style={styles.completedSection}>
+                <Text style={[styles.completedHeading, { color: colors.muted }]}>
+                  Completed
+                </Text>
+                <View style={styles.list}>
+                  {completedGoals.map((goal) => (
+                    <GoalProgressCard
+                      key={goal.id}
+                      goal={goal}
+                      onPress={(goalId) =>
+                        router.push({ pathname: '/goal/[id]', params: { id: goalId } })
+                      }
+                    />
+                  ))}
+                </View>
+              </View>
+            ) : null}
           </View>
         )}
 
         {/* Mood Check-In Card */}
         <MoodSelectorCard selectedMood={todayMood} onSelectMood={setTodayMood} />
       </ScrollView>
+
+      {/* Theme-aware Habit Action Sheet */}
+      <ActionSheetModal
+        visible={actionHabit !== null}
+        title={actionHabit?.title ?? ''}
+        subtitle="Choose an action"
+        onClose={() => setActionHabit(null)}
+        actions={
+          actionHabit
+            ? [
+                {
+                  key: 'edit',
+                  label: 'Edit habit',
+                  icon: 'create-outline',
+                  accentColor: colors.habit,
+                  onPress: () =>
+                    router.push({
+                      pathname: '/modal/add',
+                      params: { mode: 'edit', type: 'habit', id: actionHabit.id },
+                    }),
+                },
+                {
+                  key: 'delete',
+                  label: 'Delete habit',
+                  icon: 'trash-outline',
+                  destructive: true,
+                  onPress: () => setDeleteTargetHabit(actionHabit),
+                },
+              ]
+            : []
+        }
+      />
+
+      {/* Theme-aware Delete Habit Confirmation */}
+      <ConfirmDialogModal
+        visible={deleteTargetHabit !== null}
+        title={`Delete "${deleteTargetHabit?.title ?? ''}"?`}
+        message="This will also remove all completion history for this habit."
+        confirmLabel="Delete"
+        onCancel={() => setDeleteTargetHabit(null)}
+        onConfirm={() => {
+          if (deleteTargetHabit) {
+            deleteHabit(deleteTargetHabit.id);
+          }
+        }}
+      />
     </SafeAreaView>
   );
 }
@@ -211,6 +307,15 @@ const styles = StyleSheet.create({
   },
   list: {
     gap: Spacing.two + Spacing.half,
+  },
+  completedSection: {
+    gap: Spacing.two,
+    marginTop: Spacing.one,
+  },
+  completedHeading: {
+    ...Typography.caption,
+    fontWeight: '600',
+    paddingHorizontal: Spacing.half,
   },
   pressed: {
     opacity: 0.75,

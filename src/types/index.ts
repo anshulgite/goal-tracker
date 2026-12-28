@@ -34,6 +34,10 @@ export interface HeatmapRow {
   id: string;
   label: string;
   levels: readonly HeatmapLevel[];
+  /** Human-readable detail string for each tile index (daily or weekly). */
+  details: readonly string[];
+  /** True on the tile where a goal was completed (Goals heatmap only). */
+  completionFlags?: readonly boolean[];
   tooltipPrefix?: string;
 }
 
@@ -93,6 +97,8 @@ export interface Goal {
   dueLabel?: string; // Display shorthand e.g., '31 Mar'
   status: GoalStatus;
   healthStatus?: GoalHealthStatus;
+  isCompleted?: boolean;
+  completedAt?: string; // ISO date: 'YYYY-MM-DD'
   currentValue?: number;
   targetValue?: number;
   unit?: string; // e.g., 'books', 'km'
