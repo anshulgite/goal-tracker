@@ -92,6 +92,7 @@ export function HabitTrackerGrid({
                       accessibilityRole="checkbox"
                       accessibilityState={{ checked: isDone }}
                       accessibilityLabel={`${displayName} on day ${day}`}
+                      hitSlop={6}
                       onPress={() => onToggleDate(habit.id, isoDate)}
                       style={({ pressed }) => [
                         styles.pill,

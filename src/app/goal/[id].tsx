@@ -90,6 +90,7 @@ export default function GoalDetailScreen() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Back"
+            hitSlop={8}
             onPress={() => router.back()}
             style={({ pressed }) => [styles.backButton, pressed && styles.pressed]}>
             <Ionicons name="chevron-back" size={16} color={colors.muted} />
@@ -99,6 +100,7 @@ export default function GoalDetailScreen() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+            hitSlop={8}
             onPress={toggleTheme}
             style={({ pressed }) => [
               styles.themeButton,

@@ -67,6 +67,7 @@ export function ChecklistStepsInput({
                   accessibilityRole="checkbox"
                   accessibilityState={{ checked: step.isCompleted }}
                   accessibilityLabel={step.title}
+                  hitSlop={8}
                   onPress={() => onToggleStep?.(step.id)}
                   style={[
                     styles.checkbox,

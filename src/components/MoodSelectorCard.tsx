@@ -44,6 +44,7 @@ export function MoodSelectorCard({
               key={item.value}
               accessibilityRole="radio"
               accessibilityState={{ checked: isSelected }}
+              hitSlop={{ top: 6, bottom: 6, left: 2, right: 2 }}
               onPress={() => onSelectMood(item.value)}
               style={({ pressed }) => [
                 styles.pill,

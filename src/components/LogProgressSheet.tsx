@@ -4,8 +4,18 @@
  */
 
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { StatusBar } from 'expo-status-bar';
 import { useEffect, useMemo, useState } from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { DatePickerModal } from '@/components/DatePickerModal';
@@ -77,51 +87,59 @@ export function LogProgressSheet({
       <SafeAreaView
         edges={['top', 'bottom']}
         style={[styles.safeArea, { backgroundColor: colors.background }]}>
-        {/* Top Goal Summary Area */}
-        <View style={styles.topArea}>
-          <View style={styles.topBar}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Close"
-              onPress={onClose}
-              style={({ pressed }) => [styles.closeButton, pressed && styles.pressed]}>
-              <Ionicons name="chevron-back" size={16} color={colors.muted} />
-              <Text style={[styles.closeText, { color: colors.muted }]}>Close</Text>
-            </Pressable>
+        <StatusBar style={isDark ? 'light' : 'dark'} />
+        <KeyboardAvoidingView
+          style={styles.safeArea}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+          <ScrollView
+            contentContainerStyle={styles.topArea}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}>
+            <View style={styles.topBar}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Close"
+                hitSlop={8}
+                onPress={onClose}
+                style={({ pressed }) => [styles.closeButton, pressed && styles.pressed]}>
+                <Ionicons name="chevron-back" size={16} color={colors.muted} />
+                <Text style={[styles.closeText, { color: colors.muted }]}>Close</Text>
+              </Pressable>
 
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-              onPress={toggleTheme}
-              style={({ pressed }) => [
-                styles.themeButton,
-                { backgroundColor: colors.card, borderColor: colors.border },
-                pressed && styles.pressed,
-              ]}>
-              <Ionicons
-                name={isDark ? 'sunny-outline' : 'moon-outline'}
-                size={20}
-                color={colors.text}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+                hitSlop={8}
+                onPress={toggleTheme}
+                style={({ pressed }) => [
+                  styles.themeButton,
+                  { backgroundColor: colors.card, borderColor: colors.border },
+                  pressed && styles.pressed,
+                ]}>
+                <Ionicons
+                  name={isDark ? 'sunny-outline' : 'moon-outline'}
+                  size={20}
+                  color={colors.text}
+                />
+              </Pressable>
+            </View>
+
+            <Text style={[styles.goalTitle, { color: colors.text }]} numberOfLines={2}>
+              {goal.title}
+            </Text>
+            <Text style={[styles.goalProgressText, { color: colors.muted }]}>
+              {currentValue} of {targetValue} {unit}
+            </Text>
+
+            <View style={[styles.track, { backgroundColor: colors.goalLevels[0] }]}>
+              <View
+                style={[
+                  styles.fill,
+                  { backgroundColor: colors.goal, width: `${percent}%` },
+                ]}
               />
-            </Pressable>
-          </View>
-
-          <Text style={[styles.goalTitle, { color: colors.text }]} numberOfLines={2}>
-            {goal.title}
-          </Text>
-          <Text style={[styles.goalProgressText, { color: colors.muted }]}>
-            {currentValue} of {targetValue} {unit}
-          </Text>
-
-          <View style={[styles.track, { backgroundColor: colors.goalLevels[0] }]}>
-            <View
-              style={[
-                styles.fill,
-                { backgroundColor: colors.goal, width: `${percent}%` },
-              ]}
-            />
-          </View>
-        </View>
+            </View>
+          </ScrollView>
 
         {/* Bottom Sheet */}
         <View
@@ -227,6 +245,7 @@ export function LogProgressSheet({
             <Text style={[styles.saveText, { color: onAccentText }]}>Save</Text>
           </Pressable>
         </View>
+        </KeyboardAvoidingView>
 
         <DatePickerModal
           visible={datePickerOpen}

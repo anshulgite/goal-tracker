@@ -219,7 +219,7 @@ export default function QuickAddModalScreen() {
       style={[styles.safeArea, { backgroundColor: colors.background }]}>
       <KeyboardAvoidingView
         style={styles.flex}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         <ScrollView
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
@@ -229,6 +229,7 @@ export default function QuickAddModalScreen() {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Cancel"
+              hitSlop={8}
               onPress={() => router.back()}
               style={({ pressed }) => [styles.cancelButton, pressed && styles.pressed]}>
               <Text style={[styles.cancelText, { color: colors.muted }]}>Cancel</Text>
@@ -237,6 +238,7 @@ export default function QuickAddModalScreen() {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+              hitSlop={8}
               onPress={toggleTheme}
               style={({ pressed }) => [
                 styles.themeButton,

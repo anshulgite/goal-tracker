@@ -86,6 +86,7 @@ export default function StatsScreen() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+            hitSlop={8}
             onPress={toggleTheme}
             style={({ pressed }) => [
               styles.themeButton,
