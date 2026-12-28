@@ -1,15 +1,35 @@
 /**
- * Subtle `DEMO` badge + gear icon opening a clean Real/Demo Data Profile sheet.
+ * Subtle `DEMO` badge + gear icon opening the Data Profile & Excel Backup sheet.
  */
 
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useState } from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Alert,
+  Modal,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 
+import { DaytileLogo } from '@/components/DaytileLogo';
 import { Radius, Spacing, Typography } from '@/constants/theme';
-import { useAppData } from '@/context/AppDataContext';
+import { useAppData, type ImportStrategy } from '@/context/AppDataContext';
 import { useAppTheme } from '@/context/ThemeContext';
 import type { DataMode } from '@/types';
+
+function showFeedback(title: string, message: string) {
+  if (Platform.OS === 'web') {
+    if (typeof window !== 'undefined') {
+      window.alert(`${title}\n\n${message}`);
+    }
+    return;
+  }
+  Alert.alert(title, message);
+}
 
 export function DemoModeBadge() {
   const { dataMode } = useAppData();
@@ -30,28 +50,102 @@ export function DemoModeBadge() {
 
 export function DataModeButton() {
   const { colors, isDark } = useAppTheme();
-  const { dataMode, switchDataMode, resetDemoData } = useAppData();
+  const {
+    dataMode,
+    switchDataMode,
+    resetDemoData,
+    exportCurrentData,
+    importIntoCurrentMode,
+  } = useAppData();
   const [open, setOpen] = useState<boolean>(false);
   const [resetDone, setResetDone] = useState<boolean>(false);
+  const [busyAction, setBusyAction] = useState<'export' | 'import' | null>(null);
 
   const onAccentText = isDark ? colors.background : colors.card;
+  const activeAccent = dataMode === 'demo' ? colors.goal : colors.habit;
 
   const handleSelectMode = async (mode: DataMode) => {
-    if (mode === dataMode) return;
+    if (mode === dataMode || busyAction) return;
     setResetDone(false);
     await switchDataMode(mode);
   };
 
   const handleResetDemo = async () => {
+    if (busyAction) return;
     await resetDemoData();
     setResetDone(true);
+  };
+
+  const handleExport = async () => {
+    if (busyAction) return;
+    setBusyAction('export');
+    try {
+      const result = await exportCurrentData();
+      const s = result.summary;
+      showFeedback(
+        'Backup exported',
+        `Saved ${result.fileName}\n\n• ${s.habitsCount} habits (${s.habitLogsCount} logs)\n• ${s.goalsCount} goals (${s.goalLogsCount} logs)\n• ${s.moodsCount} moods\n• ${s.tasksCount} tasks`
+      );
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : 'Unable to export Excel backup.';
+      showFeedback('Export failed', message);
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const runImport = async (strategy: ImportStrategy) => {
+    setBusyAction('import');
+    try {
+      const summary = await importIntoCurrentMode(strategy);
+      if (!summary) return; // User canceled picker
+      showFeedback(
+        'Import complete',
+        `${strategy === 'replace' ? 'Replaced' : 'Merged into'} ${
+          dataMode === 'demo' ? 'Demo' : 'Real'
+        } data:\n\n• ${summary.habitsCount} habits (${summary.habitLogsCount} logs)\n• ${summary.goalsCount} goals (${summary.goalLogsCount} logs)\n• ${summary.moodsCount} moods\n• ${summary.tasksCount} tasks`
+      );
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : 'Unable to import Excel backup.';
+      showFeedback('Import failed', message);
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleImportPress = () => {
+    if (busyAction) return;
+    const modeLabel = dataMode === 'demo' ? 'Demo' : 'Real';
+
+    if (Platform.OS === 'web') {
+      if (typeof window === 'undefined') return;
+      const shouldReplace = window.confirm(
+        `Replace existing ${modeLabel} data?\n\nTip: Export a backup first if you want to keep your current records.`
+      );
+      if (shouldReplace) {
+        void runImport('replace');
+      }
+      return;
+    }
+
+    Alert.alert(
+      `Import into ${modeLabel} data`,
+      'Replace existing data with the selected Excel backup? Export first if you want to keep a copy.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Merge instead', onPress: () => void runImport('merge') },
+        { text: 'Replace data', style: 'destructive', onPress: () => void runImport('replace') },
+      ]
+    );
   };
 
   return (
     <>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Data mode settings"
+        accessibilityLabel="Data mode and backup settings"
         hitSlop={8}
         onPress={() => {
           setResetDone(false);
@@ -85,7 +179,12 @@ export function DataModeButton() {
               { backgroundColor: colors.card, borderColor: colors.border },
             ]}>
             <View style={styles.headerRow}>
-              <Text style={[styles.title, { color: colors.text }]}>Data Profile</Text>
+              <View style={styles.brandHeader}>
+                <DaytileLogo variant="horizontal" size={28} />
+                <Text style={[styles.subtitle, { color: colors.muted }]}>
+                  Data Profile & Backup
+                </Text>
+              </View>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Close settings"
@@ -140,23 +239,71 @@ export function DataModeButton() {
                 accessibilityRole="button"
                 onPress={() => void handleResetDemo()}
                 style={({ pressed }) => [
-                  styles.resetButton,
+                  styles.outlineButton,
                   { borderColor: colors.goal },
                   pressed && styles.pressed,
                 ]}>
                 <Ionicons name="refresh-outline" size={16} color={colors.goal} />
-                <Text style={[styles.resetText, { color: colors.goal }]}>
+                <Text style={[styles.outlineText, { color: colors.goal }]}>
                   {resetDone ? 'Demo data reset!' : 'Reset demo data'}
                 </Text>
               </Pressable>
             ) : null}
+
+            {/* Excel Backup Section */}
+            <View style={[styles.divider, { backgroundColor: colors.border }]} />
+            <Text style={[styles.sectionLabel, { color: colors.text }]}>
+              Excel backup (.xlsx) — {dataMode === 'demo' ? 'Demo' : 'Real'} profile
+            </Text>
+
+            <View style={styles.backupRow}>
+              <Pressable
+                accessibilityRole="button"
+                disabled={busyAction !== null}
+                onPress={() => void handleExport()}
+                style={({ pressed }) => [
+                  styles.backupButton,
+                  { borderColor: activeAccent, backgroundColor: colors.background },
+                  busyAction !== null && styles.disabled,
+                  pressed && styles.pressed,
+                ]}>
+                {busyAction === 'export' ? (
+                  <ActivityIndicator size="small" color={activeAccent} />
+                ) : (
+                  <Ionicons name="download-outline" size={16} color={activeAccent} />
+                )}
+                <Text style={[styles.outlineText, { color: activeAccent }]}>
+                  Export
+                </Text>
+              </Pressable>
+
+              <Pressable
+                accessibilityRole="button"
+                disabled={busyAction !== null}
+                onPress={handleImportPress}
+                style={({ pressed }) => [
+                  styles.backupButton,
+                  { borderColor: colors.border, backgroundColor: colors.background },
+                  busyAction !== null && styles.disabled,
+                  pressed && styles.pressed,
+                ]}>
+                {busyAction === 'import' ? (
+                  <ActivityIndicator size="small" color={colors.text} />
+                ) : (
+                  <Ionicons name="push-outline" size={16} color={colors.text} />
+                )}
+                <Text style={[styles.outlineText, { color: colors.text }]}>
+                  Import
+                </Text>
+              </Pressable>
+            </View>
 
             <Pressable
               accessibilityRole="button"
               onPress={() => setOpen(false)}
               style={({ pressed }) => [
                 styles.doneButton,
-                { backgroundColor: dataMode === 'demo' ? colors.goal : colors.habit },
+                { backgroundColor: activeAccent },
                 pressed && styles.pressed,
               ]}>
               <Text style={[styles.doneText, { color: onAccentText }]}>Done</Text>
@@ -204,17 +351,18 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: Radius.lg,
     padding: Spacing.three,
-    gap: Spacing.three,
+    gap: Spacing.two + Spacing.half,
   },
   headerRow: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     justifyContent: 'space-between',
   },
-  title: {
-    ...Typography.subtitle,
-    fontSize: 18,
-    lineHeight: 24,
+  brandHeader: {
+    gap: Spacing.half,
+  },
+  subtitle: {
+    ...Typography.caption,
   },
   description: {
     ...Typography.caption,
@@ -243,7 +391,20 @@ const styles = StyleSheet.create({
   switchLabelActive: {
     fontWeight: '700',
   },
-  resetButton: {
+  divider: {
+    height: StyleSheet.hairlineWidth,
+    marginVertical: Spacing.half,
+  },
+  sectionLabel: {
+    ...Typography.caption,
+    fontWeight: '700',
+  },
+  backupRow: {
+    flexDirection: 'row',
+    gap: Spacing.two,
+  },
+  backupButton: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -252,7 +413,16 @@ const styles = StyleSheet.create({
     borderRadius: Radius.md,
     paddingVertical: Spacing.two + Spacing.half,
   },
-  resetText: {
+  outlineButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.one + Spacing.half,
+    borderWidth: 1.25,
+    borderRadius: Radius.md,
+    paddingVertical: Spacing.two + Spacing.half,
+  },
+  outlineText: {
     ...Typography.label,
     fontWeight: '600',
   },
@@ -261,10 +431,14 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.two + Spacing.half,
     alignItems: 'center',
     justifyContent: 'center',
+    marginTop: Spacing.half,
   },
   doneText: {
     ...Typography.label,
     fontWeight: '700',
+  },
+  disabled: {
+    opacity: 0.55,
   },
   pressed: {
     opacity: 0.78,

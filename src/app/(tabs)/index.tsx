@@ -96,8 +96,7 @@ export default function TodayScreen() {
         {segment === 'habits' ? (
           todayHabits.length === 0 ? (
             <EmptyStateCard
-              icon="leaf-outline"
-              accentColor={colors.habit}
+              showBrandMark
               message="No habits yet. Tap + to add your first habit."
             />
           ) : (

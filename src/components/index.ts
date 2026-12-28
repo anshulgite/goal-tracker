@@ -7,6 +7,7 @@ export { ChecklistStepsInput, type ChecklistStepsInputProps } from './ChecklistS
 export { DataModeButton, DemoModeBadge } from './DataModeControl';
 export { DatePickerModal, type DatePickerModalProps } from './DatePickerModal';
 export { DayOfWeekSelector, type DayOfWeekSelectorProps } from './DayOfWeekSelector';
+export { DaytileLogo, type DaytileLogoProps, type DaytileLogoVariant } from './DaytileLogo';
 export { EmptyStateCard, type EmptyStateCardProps } from './EmptyStateCard';
 export { GoalProgressCard, type GoalProgressCardProps } from './GoalProgressCard';
 export { HabitCard, type HabitCardProps } from './HabitCard';

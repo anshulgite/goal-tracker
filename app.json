@@ -1,21 +1,20 @@
 {
   "expo": {
-    "name": "Goal Tracker",
+    "name": "daytile",
     "slug": "goal-tracker",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "goaltracker",
+    "scheme": "daytile",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "icon": "./assets/expo.icon"
+      "icon": "./assets/images/icon.png"
     },
     "android": {
       "package": "com.anshulgite.goaltracker",
       "adaptiveIcon": {
-        "backgroundColor": "#EEF1EC",
-        "foregroundImage": "./assets/images/android-icon-foreground.png",
-        "backgroundImage": "./assets/images/android-icon-background.png",
+        "backgroundColor": "#1F533A",
+        "foregroundImage": "./assets/images/adaptive-icon.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false
@@ -30,13 +29,16 @@
         "expo-splash-screen",
         {
           "backgroundColor": "#EEF1EC",
-          "dark": {
-            "backgroundColor": "#141916"
-          },
           "image": "./assets/images/splash-icon.png",
-          "imageWidth": 76
+          "imageWidth": 132,
+          "resizeMode": "contain",
+          "dark": {
+            "backgroundColor": "#141916",
+            "image": "./assets/images/splash-icon-dark.png"
+          }
         }
-      ]
+      ],
+      "expo-sharing"
     ],
     "experiments": {
       "typedRoutes": true,
