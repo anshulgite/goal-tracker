@@ -1,5 +1,6 @@
 /**
- * Reusable Habit Card with title, subtitle, 7-day completion dots, and check button.
+ * Reusable Habit Card with title, subtitle, 7-day completion dots, check button,
+ * and long-press / `•••` action trigger for Edit & Delete.
  */
 
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -14,19 +15,23 @@ import { getHabitLast7Days, isHabitCompletedOnDate } from '@/utils/progressUtils
 export interface HabitCardProps {
   habit: Habit;
   onToggleToday: (habitId: string) => void;
+  onOpenActions?: (habit: Habit) => void;
 }
 
-export function HabitCard({ habit, onToggleToday }: HabitCardProps) {
+export function HabitCard({ habit, onToggleToday, onOpenActions }: HabitCardProps) {
   const { colors, isDark } = useAppTheme();
   const last7Days = getHabitLast7Days(habit);
   const isDoneToday = isHabitCompletedOnDate(habit, getTodayIsoDate());
   const checkIconColor = isDark ? colors.background : colors.card;
 
   return (
-    <View
-      style={[
+    <Pressable
+      onLongPress={() => onOpenActions?.(habit)}
+      delayLongPress={350}
+      style={({ pressed }) => [
         styles.card,
         { backgroundColor: colors.card, borderColor: colors.border },
+        pressed && onOpenActions && styles.cardPressed,
       ]}>
       <View style={styles.textColumn}>
         <Text style={[styles.title, { color: colors.text }]} numberOfLines={1}>
@@ -66,7 +71,18 @@ export function HabitCard({ habit, onToggleToday }: HabitCardProps) {
         ]}>
         {isDoneToday ? <Ionicons name="checkmark" size={22} color={checkIconColor} /> : null}
       </Pressable>
-    </View>
+
+      {onOpenActions ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Options for ${habit.title}`}
+          hitSlop={8}
+          onPress={() => onOpenActions(habit)}
+          style={({ pressed }) => [styles.menuButton, pressed && styles.pressed]}>
+          <Ionicons name="ellipsis-vertical" size={16} color={colors.muted} />
+        </Pressable>
+      ) : null}
+    </Pressable>
   );
 }
 
@@ -77,8 +93,12 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: Radius.lg,
     paddingVertical: Spacing.three,
-    paddingHorizontal: Spacing.three,
-    gap: Spacing.two + Spacing.half,
+    paddingLeft: Spacing.three,
+    paddingRight: Spacing.two,
+    gap: Spacing.two,
+  },
+  cardPressed: {
+    opacity: 0.92,
   },
   textColumn: {
     flex: 1,
@@ -108,6 +128,11 @@ const styles = StyleSheet.create({
     borderRadius: Radius.md,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  menuButton: {
+    paddingVertical: Spacing.one,
+    paddingLeft: 2,
+    paddingRight: 2,
   },
   pressed: {
     opacity: 0.75,

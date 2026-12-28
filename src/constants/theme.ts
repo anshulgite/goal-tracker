@@ -19,6 +19,7 @@ export interface ThemeColors {
   habit: string;
   goal: string;
   mood: string;
+  danger: string;
   habitLevels: HeatmapLevels;
   goalLevels: HeatmapLevels;
 }
@@ -33,6 +34,7 @@ export const Colors = {
     habit: '#2F6B4F',
     goal: '#9A4F2C',
     mood: '#545894',
+    danger: '#C0392B',
     habitLevels: ['#DFE5DD', '#B6D3C1', '#7FB296', '#498A69', '#1F533A'],
     goalLevels: ['#DFE5DD', '#EACBB6', '#D29A77', '#AC653E', '#763A1C'],
   },
@@ -45,6 +47,7 @@ export const Colors = {
     habit: '#7CC29B',
     goal: '#E09A72',
     mood: '#A9ADE8',
+    danger: '#E88B7D',
     habitLevels: ['#28302B', '#27493A', '#35694F', '#52946F', '#8FD6AE'],
     goalLevels: ['#28302B', '#4A3326', '#74472F', '#AD6842', '#F0A87C'],
   },

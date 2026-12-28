@@ -4,8 +4,8 @@
  */
 
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { router } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useEffect, useMemo, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Modal,
@@ -21,6 +21,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
   ChecklistStepsInput,
+  ConfirmDialogModal,
   DatePickerModal,
   DayOfWeekSelector,
   SegmentedToggle,
@@ -63,11 +64,41 @@ function parseNumericInput(raw: string): number {
   return Number.isNaN(parsed) ? 0 : parsed;
 }
 
-export default function QuickAddModalScreen() {
-  const { colors, isDark, toggleTheme } = useAppTheme();
-  const { addHabit, addGoal } = useAppData();
+function parseReminderTime(label?: string): { hour: number; minute: number; meridiem: Meridiem } {
+  if (!label) return { hour: 6, minute: 0, meridiem: 'AM' };
+  const match = label.trim().match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+  if (!match) return { hour: 6, minute: 0, meridiem: 'AM' };
+  const parsedHour = Number(match[1]);
+  const parsedMin = Number(match[2]);
+  const parsedMeridiem = match[3].toUpperCase() === 'PM' ? 'PM' : 'AM';
+  if (parsedHour < 1 || parsedHour > 12 || parsedMin < 0 || parsedMin > 59) {
+    return { hour: 6, minute: 0, meridiem: 'AM' };
+  }
+  return { hour: parsedHour, minute: parsedMin, meridiem: parsedMeridiem };
+}
 
-  const [mode, setMode] = useState<AddMode>('habit');
+export default function QuickAddModalScreen() {
+  const params = useLocalSearchParams<{ mode?: string; type?: string; id?: string }>();
+  const isEditMode = params.mode === 'edit' && Boolean(params.id);
+  const lockedType: AddMode | null =
+    isEditMode && (params.type === 'habit' || params.type === 'goal') ? params.type : null;
+  const editId = isEditMode ? params.id ?? null : null;
+
+  const { colors, isDark, toggleTheme } = useAppTheme();
+  const { habits, goals, addHabit, updateHabit, deleteHabit, addGoal, updateGoal, deleteGoal } =
+    useAppData();
+
+  const existingHabit = useMemo(
+    () => (lockedType === 'habit' && editId ? habits.find((h) => h.id === editId) : undefined),
+    [lockedType, editId, habits]
+  );
+
+  const existingGoal = useMemo(
+    () => (lockedType === 'goal' && editId ? goals.find((g) => g.id === editId) : undefined),
+    [lockedType, editId, goals]
+  );
+
+  const [mode, setMode] = useState<AddMode>(lockedType ?? 'habit');
 
   // Shared reminder time state
   const [hour, setHour] = useState<number>(6);
@@ -92,6 +123,48 @@ export default function QuickAddModalScreen() {
   const [whyText, setWhyText] = useState<string>('');
   const [rewardText, setRewardText] = useState<string>('');
   const [datePickerTarget, setDatePickerTarget] = useState<DatePickerTarget>(null);
+  const [prefilled, setPrefilled] = useState<boolean>(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState<boolean>(false);
+
+  // Pre-fill fields when opened in edit mode
+  useEffect(() => {
+    if (!isEditMode || prefilled) return;
+
+    if (lockedType === 'habit' && existingHabit) {
+      setMode('habit');
+      setHabitName(existingHabit.title);
+      setRepeatDays(
+        existingHabit.repeatDays && existingHabit.repeatDays.length > 0
+          ? [...existingHabit.repeatDays]
+          : [0, 1, 2, 3, 4]
+      );
+      const parsedTime = parseReminderTime(existingHabit.reminderTime);
+      setHour(parsedTime.hour);
+      setMinute(parsedTime.minute);
+      setMeridiem(parsedTime.meridiem);
+      setPrefilled(true);
+    } else if (lockedType === 'goal' && existingGoal) {
+      setMode('goal');
+      setGoalName(existingGoal.title);
+      const resolvedType = existingGoal.type ?? 'count';
+      setGoalType(resolvedType);
+      setTargetText(String(existingGoal.targetValue ?? 0));
+      setUnitText(existingGoal.unit ?? existingGoal.unitLabel ?? '');
+      setDoneText(String(existingGoal.currentValue ?? 0));
+      setSteps(existingGoal.steps ? existingGoal.steps.map((s) => ({ ...s })) : []);
+      setStartDate(existingGoal.startDate ?? todayIso);
+      setDeadline(
+        existingGoal.deadline ?? existingGoal.targetDate ?? addDaysIsoDate(todayIso, 30)
+      );
+      setWhyText(existingGoal.why ?? '');
+      setRewardText(existingGoal.reward ?? '');
+      const parsedTime = parseReminderTime(existingGoal.reminderTime);
+      setHour(parsedTime.hour);
+      setMinute(parsedTime.minute);
+      setMeridiem(parsedTime.meridiem);
+      setPrefilled(true);
+    }
+  }, [isEditMode, prefilled, lockedType, existingHabit, existingGoal, todayIso]);
 
   const onAccentText = isDark ? colors.background : colors.card;
   const activeAccentColor = mode === 'habit' ? colors.habit : colors.goal;
@@ -184,33 +257,64 @@ export default function QuickAddModalScreen() {
 
   const handleSaveHabit = () => {
     if (!canSaveHabit) return;
-    addHabit({
-      title: habitName,
-      repeatDays,
-      reminderTime: reminderLabel,
-    });
+    if (isEditMode && editId) {
+      updateHabit(editId, {
+        title: habitName,
+        repeatDays,
+        reminderTime: reminderLabel,
+        subtitle: `Reminder ${reminderLabel}`,
+      });
+    } else {
+      addHabit({
+        title: habitName,
+        repeatDays,
+        reminderTime: reminderLabel,
+      });
+    }
     router.back();
   };
 
   const handleSaveGoal = () => {
     if (!canSaveGoal) return;
-    addGoal({
+    const isChecklist = goalType === 'checklist';
+    const nextPayload = {
       title: goalName,
       type: goalType,
-      targetValue: goalType === 'checklist' ? steps.length : targetValue,
-      unit: goalType === 'checklist' ? 'steps' : unitText,
-      currentValue:
-        goalType === 'checklist'
-          ? steps.filter((step) => step.isCompleted).length
-          : currentValue,
-      steps: goalType === 'checklist' ? steps : undefined,
+      targetValue: isChecklist ? steps.length : targetValue,
+      unit: isChecklist ? 'steps' : unitText,
+      currentValue: isChecklist
+        ? steps.filter((step) => step.isCompleted).length
+        : currentValue,
+      steps: isChecklist ? steps : undefined,
       startDate,
       deadline,
       why: whyText,
       reward: rewardText,
       reminderTime: reminderLabel,
-    });
+    };
+
+    if (isEditMode && editId) {
+      updateGoal(editId, nextPayload);
+    } else {
+      addGoal(nextPayload);
+    }
     router.back();
+  };
+
+  const handleDeleteCurrent = () => {
+    if (!isEditMode || !editId) return;
+    setConfirmDeleteOpen(true);
+  };
+
+  const executeDeleteCurrent = () => {
+    if (!isEditMode || !editId) return;
+    if (mode === 'habit') {
+      deleteHabit(editId);
+      router.back();
+    } else {
+      deleteGoal(editId);
+      router.replace('/');
+    }
   };
 
   return (
@@ -255,15 +359,23 @@ export default function QuickAddModalScreen() {
 
           {/* Title */}
           <Text style={[styles.title, { color: colors.text }]}>
-            {mode === 'habit' ? 'New habit' : 'New goal'}
+            {isEditMode
+              ? mode === 'habit'
+                ? 'Edit habit'
+                : 'Edit goal'
+              : mode === 'habit'
+                ? 'New habit'
+                : 'New goal'}
           </Text>
 
-          {/* Habit | Goal Toggle */}
-          <SegmentedToggle
-            options={modeOptions}
-            selectedValue={mode}
-            onSelect={setMode}
-          />
+          {/* Habit | Goal Toggle (hidden when editing existing item) */}
+          {!isEditMode ? (
+            <SegmentedToggle
+              options={modeOptions}
+              selectedValue={mode}
+              onSelect={setMode}
+            />
+          ) : null}
 
           {mode === 'habit' ? (
             <View style={styles.form}>
@@ -540,7 +652,7 @@ export default function QuickAddModalScreen() {
                 pressed && canSaveHabit && styles.pressed,
               ]}>
               <Text style={[styles.saveButtonText, { color: onAccentText }]}>
-                Save habit
+                {isEditMode ? 'Save changes' : 'Save habit'}
               </Text>
             </Pressable>
           ) : (
@@ -556,14 +668,38 @@ export default function QuickAddModalScreen() {
                 pressed && canSaveGoal && styles.pressed,
               ]}>
               <Text style={[styles.saveButtonText, { color: onAccentText }]}>
-                Save goal
+                {isEditMode ? 'Save changes' : 'Save goal'}
               </Text>
             </Pressable>
           )}
+
+          {isEditMode ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={handleDeleteCurrent}
+              style={({ pressed }) => [styles.deleteButton, pressed && styles.pressed]}>
+              <Text style={[styles.deleteButtonText, { color: colors.danger }]}>
+                {mode === 'habit' ? 'Delete habit' : 'Delete goal'}
+              </Text>
+            </Pressable>
+          ) : null}
         </View>
       </KeyboardAvoidingView>
 
       {/* Cross-Platform Date Picker Modal */}
+      <ConfirmDialogModal
+        visible={confirmDeleteOpen}
+        title={`Delete "${mode === 'habit' ? habitName : goalName}"?`}
+        message={
+          mode === 'habit'
+            ? 'This will also remove all completion history for this habit.'
+            : 'This will also remove all logged progress for this goal.'
+        }
+        confirmLabel="Delete"
+        onCancel={() => setConfirmDeleteOpen(false)}
+        onConfirm={executeDeleteCurrent}
+      />
+
       <DatePickerModal
         visible={datePickerTarget !== null}
         title={datePickerTarget === 'start' ? 'Select start date' : 'Select deadline'}
@@ -810,6 +946,16 @@ const styles = StyleSheet.create({
   saveButtonText: {
     ...Typography.body,
     fontWeight: '700',
+  },
+  deleteButton: {
+    paddingVertical: Spacing.two,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: Spacing.one,
+  },
+  deleteButtonText: {
+    ...Typography.label,
+    fontWeight: '600',
   },
   modalBackdrop: {
     flex: 1,
