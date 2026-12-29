@@ -21,7 +21,7 @@ const MODE_KEY = '@goal_tracker_mode';
 const THEME_KEY = '@goal_tracker/theme_mode';
 
 function buildKeys(mode: DataMode) {
-  const prefix = mode === 'demo' ? '@goal_tracker_demo' : '@goal_tracker_real';
+  const prefix = mode === 'demo' ? '@goal_tracker_demo_v2' : '@goal_tracker_real';
   return {
     habits: `${prefix}_habits_v1`,
     goals: `${prefix}_goals_v1`,

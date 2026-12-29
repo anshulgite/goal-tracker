@@ -625,7 +625,7 @@ export function buildHabitHeatmapRows(
     const count = range === 'week' ? 7 : 28;
     const dates = getRecentIsoDates(count, endDate);
     return habits.map((habit) => {
-      const displayLabel = habit.shortTitle ?? habit.title;
+      const displayLabel = habit.title;
       const levels: HeatmapLevel[] = [];
       const details: string[] = [];
 
@@ -648,7 +648,7 @@ export function buildHabitHeatmapRows(
   // Year view: 52/53 weekly buckets (Jan–Dec), 1 tile = 1 week
   const weeks = buildYearWeeks(endDate.getFullYear());
   return habits.map((habit) => {
-    const displayLabel = habit.shortTitle ?? habit.title;
+    const displayLabel = habit.title;
     const scheduledCount =
       habit.repeatDays && habit.repeatDays.length > 0 ? habit.repeatDays.length : 7;
     const levels: HeatmapLevel[] = [];

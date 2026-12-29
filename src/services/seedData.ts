@@ -26,26 +26,8 @@ function buildMonthCompletionMap(
 
 const DEMO_HABITS: readonly Habit[] = [
   {
-    id: 'habit-wake',
-    title: 'Wake by 6',
-    shortTitle: 'Wake by 6',
-    subtitle: 'Morning routine',
-    showOnToday: false,
-    repeatDays: [0, 1, 2, 3, 4, 5],
-    reminderTime: '06:00 AM',
-    completedDates: buildMonthCompletionMap(
-      SEED_YEAR,
-      SEED_MONTH_INDEX,
-      [1, 2, 3, 5, 6, 8, 9, 10, 12, 14, 15, 16, 17, 19, 20, 23, 24, 25, 26]
-    ),
-    streakDays: 0,
-    createdAt: INITIAL_TIMESTAMP,
-    updatedAt: INITIAL_TIMESTAMP,
-  },
-  {
     id: 'habit-exercise',
     title: 'Exercise',
-    shortTitle: 'Exercise',
     subtitle: '30 minutes',
     showOnToday: true,
     repeatDays: [0, 1, 2, 3, 4, 5],
@@ -62,7 +44,6 @@ const DEMO_HABITS: readonly Habit[] = [
   {
     id: 'habit-study',
     title: 'Study',
-    shortTitle: 'Study',
     subtitle: '1 hour',
     showOnToday: true,
     repeatDays: [0, 1, 2, 3, 4],
@@ -77,25 +58,8 @@ const DEMO_HABITS: readonly Habit[] = [
     updatedAt: INITIAL_TIMESTAMP,
   },
   {
-    id: 'habit-no-junk',
-    title: 'No junk',
-    shortTitle: 'No junk',
-    subtitle: 'Clean eating',
-    showOnToday: false,
-    repeatDays: [0, 1, 2, 3, 4, 5, 6],
-    completedDates: buildMonthCompletionMap(
-      SEED_YEAR,
-      SEED_MONTH_INDEX,
-      [1, 2, 3, 4, 6, 7, 9, 10, 11, 13, 14, 15, 16, 17, 19, 20, 21, 22, 24, 25, 26, 27]
-    ),
-    streakDays: 0,
-    createdAt: INITIAL_TIMESTAMP,
-    updatedAt: INITIAL_TIMESTAMP,
-  },
-  {
     id: 'habit-read',
     title: 'Read',
-    shortTitle: 'Read',
     subtitle: '20 minutes',
     showOnToday: true,
     repeatDays: [0, 1, 2, 3, 4, 5, 6],
@@ -112,7 +76,6 @@ const DEMO_HABITS: readonly Habit[] = [
   {
     id: 'habit-water',
     title: 'Drink water',
-    shortTitle: 'Water',
     subtitle: '2-3 litres',
     showOnToday: true,
     repeatDays: [0, 1, 2, 3, 4, 5, 6],
@@ -124,23 +87,6 @@ const DEMO_HABITS: readonly Habit[] = [
         1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
         21, 22, 23, 24, 26, 27,
       ]
-    ),
-    streakDays: 0,
-    createdAt: INITIAL_TIMESTAMP,
-    updatedAt: INITIAL_TIMESTAMP,
-  },
-  {
-    id: 'habit-sleep',
-    title: 'Sleep by 11',
-    shortTitle: 'Sleep by 11',
-    subtitle: 'Rest & recovery',
-    showOnToday: false,
-    repeatDays: [0, 1, 2, 3, 4, 5, 6],
-    reminderTime: '10:30 PM',
-    completedDates: buildMonthCompletionMap(
-      SEED_YEAR,
-      SEED_MONTH_INDEX,
-      [1, 2, 4, 5, 7, 8, 10, 11, 12, 13, 15, 16, 17, 18, 20, 21, 22, 23, 25, 26, 27]
     ),
     streakDays: 0,
     createdAt: INITIAL_TIMESTAMP,

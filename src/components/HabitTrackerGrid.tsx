@@ -54,7 +54,7 @@ export function HabitTrackerGrid({
       {/* Habit rows */}
       {habits.map((habit, rowIndex) => {
         const isLast = rowIndex === habits.length - 1;
-        const displayName = habit.shortTitle ?? habit.title;
+        const displayName = habit.title;
 
         return (
           <View
