@@ -22,6 +22,12 @@ import {
   type ExcelExportResult,
   type ExcelImportSummary,
 } from '@/services/excelService';
+import {
+  cancelHabitReminder,
+  ensureNotificationPermissions,
+  scheduleHabitReminder,
+  syncHabitReminders,
+} from '@/services/notificationService';
 import { createDataRepository } from '@/services/storage';
 import type {
   AppDataSnapshot,
@@ -179,6 +185,13 @@ export function AppDataProvider({ children }: AppDataProviderProps) {
       setDataMode(savedMode);
       applySnapshot(snapshot);
       setIsLoading(false);
+
+      // Initialize local notification permissions & sync only Real-mode habits
+      void ensureNotificationPermissions().then((granted) => {
+        if (granted && savedMode === 'real') {
+          void syncHabitReminders(snapshot.habits);
+        }
+      });
     })();
     return () => {
       active = false;
@@ -194,6 +207,11 @@ export function AppDataProvider({ children }: AppDataProviderProps) {
       setDataMode(nextMode);
       applySnapshot(snapshot);
       setIsLoading(false);
+
+      // Avoid scheduling dummy demo reminders; resync when switching back to real mode.
+      if (nextMode === 'real') {
+        void syncHabitReminders(snapshot.habits);
+      }
     },
     [applySnapshot]
   );
@@ -345,11 +363,16 @@ export function AppDataProvider({ children }: AppDataProviderProps) {
       void repository.saveHabits(mode, updated);
       return updated;
     });
+
+    if (mode === 'real') {
+      void scheduleHabitReminder(newHabit);
+    }
   }, []);
 
   const updateHabit = useCallback(
     (habitId: string, updates: Partial<Habit>) => {
       const mode = activeModeRef.current;
+      let updatedHabitRef: Habit | null = null;
       setHabits((prev) => {
         const updated = prev.map((habit) => {
           if (habit.id !== habitId) return habit;
@@ -372,14 +395,20 @@ export function AppDataProvider({ children }: AppDataProviderProps) {
             shortTitle: nextShortTitle,
             updatedAt: new Date().toISOString(),
           };
-          return {
+          const normalized = {
             ...nextHabit,
             streakDays: calculateHabitStreak(nextHabit),
           };
+          updatedHabitRef = normalized;
+          return normalized;
         });
         void repository.saveHabits(mode, updated);
         return updated;
       });
+
+      if (mode === 'real' && updatedHabitRef) {
+        void scheduleHabitReminder(updatedHabitRef);
+      }
     },
     []
   );
@@ -391,6 +420,7 @@ export function AppDataProvider({ children }: AppDataProviderProps) {
       void repository.saveHabits(mode, updated);
       return updated;
     });
+    void cancelHabitReminder(habitId);
   }, []);
 
   const toggleHabitForDate = useCallback((habitId: string, isoDate: string) => {

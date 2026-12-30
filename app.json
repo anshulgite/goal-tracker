@@ -12,6 +12,10 @@
     },
     "android": {
       "package": "com.anshulgite.goaltracker",
+      "permissions": [
+        "POST_NOTIFICATIONS",
+        "SCHEDULE_EXACT_ALARM"
+      ],
       "adaptiveIcon": {
         "backgroundColor": "#1F533A",
         "foregroundImage": "./assets/images/adaptive-icon.png",
@@ -38,7 +42,13 @@
           }
         }
       ],
-      "expo-sharing"
+      "expo-sharing",
+      [
+        "expo-notifications",
+        {
+          "color": "#1F533A"
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

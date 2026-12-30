@@ -15,10 +15,12 @@ import {
   View,
 } from 'react-native';
 
+import { ConfirmDialogModal } from '@/components/ConfirmDialogModal';
 import { DaytileLogo } from '@/components/DaytileLogo';
 import { Radius, Spacing, Typography } from '@/constants/theme';
 import { useAppData, type ImportStrategy } from '@/context/AppDataContext';
 import { useAppTheme } from '@/context/ThemeContext';
+import { sendTestNotification } from '@/services/notificationService';
 import type { DataMode } from '@/types';
 
 function showFeedback(title: string, message: string) {
@@ -59,7 +61,9 @@ export function DataModeButton() {
   } = useAppData();
   const [open, setOpen] = useState<boolean>(false);
   const [resetDone, setResetDone] = useState<boolean>(false);
-  const [busyAction, setBusyAction] = useState<'export' | 'import' | null>(null);
+  const [busyAction, setBusyAction] = useState<'export' | 'import' | 'notify' | null>(null);
+  const [notifyStatus, setNotifyStatus] = useState<string | null>(null);
+  const [permissionModalOpen, setPermissionModalOpen] = useState<boolean>(false);
 
   const onAccentText = isDark ? colors.background : colors.card;
   const activeAccent = dataMode === 'demo' ? colors.goal : colors.habit;
@@ -74,6 +78,26 @@ export function DataModeButton() {
     if (busyAction) return;
     await resetDemoData();
     setResetDone(true);
+  };
+
+  const handleTestNotification = async () => {
+    if (busyAction) return;
+    setBusyAction('notify');
+    setNotifyStatus(null);
+    try {
+      const result = await sendTestNotification();
+      if (result === 'scheduled') {
+        setNotifyStatus('Test notification scheduled — arriving in 2 seconds!');
+      } else if (result === 'permission_denied') {
+        setPermissionModalOpen(true);
+      } else {
+        setNotifyStatus('Local notifications require the Android or iOS app.');
+      }
+    } catch {
+      setNotifyStatus('Could not schedule test notification.');
+    } finally {
+      setBusyAction(null);
+    }
   };
 
   const handleExport = async () => {
@@ -298,6 +322,33 @@ export function DataModeButton() {
               </Pressable>
             </View>
 
+            {/* Notifications Test */}
+            <View style={[styles.divider, { backgroundColor: colors.border }]} />
+            <Pressable
+              accessibilityRole="button"
+              disabled={busyAction !== null}
+              onPress={() => void handleTestNotification()}
+              style={({ pressed }) => [
+                styles.outlineButton,
+                { borderColor: colors.border, backgroundColor: colors.background },
+                busyAction !== null && styles.disabled,
+                pressed && styles.pressed,
+              ]}>
+              {busyAction === 'notify' ? (
+                <ActivityIndicator size="small" color={colors.habit} />
+              ) : (
+                <Ionicons name="notifications-outline" size={16} color={colors.text} />
+              )}
+              <Text style={[styles.outlineText, { color: colors.text }]}>
+                Send test notification
+              </Text>
+            </Pressable>
+            {notifyStatus ? (
+              <Text style={[styles.notifyHint, { color: colors.muted }]}>
+                {notifyStatus}
+              </Text>
+            ) : null}
+
             <Pressable
               accessibilityRole="button"
               onPress={() => setOpen(false)}
@@ -311,6 +362,17 @@ export function DataModeButton() {
           </Pressable>
         </Pressable>
       </Modal>
+
+      <ConfirmDialogModal
+        visible={permissionModalOpen}
+        title="Notifications disabled"
+        message="Please enable notifications for daytile in Android App Settings → Notifications so reminders buzz on time."
+        confirmLabel="OK"
+        cancelLabel="Close"
+        destructive={false}
+        onConfirm={() => setPermissionModalOpen(false)}
+        onCancel={() => setPermissionModalOpen(false)}
+      />
     </>
   );
 }
@@ -425,6 +487,10 @@ const styles = StyleSheet.create({
   outlineText: {
     ...Typography.label,
     fontWeight: '600',
+  },
+  notifyHint: {
+    ...Typography.caption,
+    textAlign: 'center',
   },
   doneButton: {
     borderRadius: Radius.md,
